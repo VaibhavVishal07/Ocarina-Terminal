@@ -61,13 +61,17 @@ if [ "$ARCHS" = "universal" ]; then
   # system, which cannot resolve SwiftTerm's build-tool plugin and fails with
   # "missing target ... SwiftTermBuildInfoPlugin". Two single-arch builds and a
   # lipo produce the same file without going near it.
-  swift build -c "$CONFIG" --triple arm64-apple-macosx >/dev/null
-  swift build -c "$CONFIG" --triple x86_64-apple-macosx >/dev/null
-  # Asked for, not spelled out: Swift 6.4 moved the products, and a path written
-  # here went on packaging the last binary the old toolchain had left there.
+  #
+  # A folder each, because Swift 6.4 puts both in the same one and the second
+  # overwrites the first. `native` for Intel, because the default build system
+  # also builds SwiftTerm's helper tool for Intel and then cannot run it here.
+  swift build -c "$CONFIG" --triple arm64-apple-macosx >/dev/null &
+  ARM=$!
+  INTEL_FLAGS=(-c "$CONFIG" --triple x86_64-apple-macosx --build-system native --scratch-path .build/intel)
+  swift build "${INTEL_FLAGS[@]}" >/dev/null
+  wait "$ARM"
   PRODUCTS="$(swift build -c "$CONFIG" --triple arm64-apple-macosx --show-bin-path)"
-  INTEL="$(swift build -c "$CONFIG" --triple x86_64-apple-macosx --show-bin-path)"
-  [ "$PRODUCTS" != "$INTEL" ] || { echo "both architectures build to $PRODUCTS"; exit 1; }
+  INTEL="$(swift build "${INTEL_FLAGS[@]}" --show-bin-path)"
   BIN="$(mktemp -d)/Ocarina"
   lipo -create "$PRODUCTS/Ocarina" "$INTEL/Ocarina" \
     -output "$BIN"
@@ -78,6 +82,12 @@ else
   BIN="$PRODUCTS/Ocarina"
 fi
 [ -x "$BIN" ] || { echo "no binary at $BIN"; exit 1; }
+
+# Deleting an app out from under itself loses whatever is open in it.
+if pgrep -f "$PWD/$APP/Contents/MacOS/" >/dev/null; then
+  echo "$APP is running from here. Quit it, or build from another checkout."
+  exit 1
+fi
 
 echo "==> Assembling $APP"
 rm -rf "$APP"
