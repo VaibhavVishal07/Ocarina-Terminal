@@ -26,7 +26,6 @@ let package = Package(
             // processed; the rest are copied verbatim.
             resources: [
                 .process("Resources/AppIcon.png"),
-                .copy("Resources/Skills"),
                 .copy("Resources/Fonts"),
             ]
         ),

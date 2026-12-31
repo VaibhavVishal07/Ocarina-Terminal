@@ -41,8 +41,7 @@ public final class TabStylist {
     @ObservationIgnored private let cache: URL
 
     public init(cache: URL? = nil) {
-        self.cache = cache ?? ChatNotes.defaultDirectory
-            .deletingLastPathComponent().appendingPathComponent("tab-icons.json")
+        self.cache = cache ?? AppIdentity.supportFolder.appendingPathComponent("tab-icons.json")
         if let data = try? Data(contentsOf: self.cache),
            let kept = try? JSONDecoder().decode([String: Style].self, from: data) {
             styles = kept

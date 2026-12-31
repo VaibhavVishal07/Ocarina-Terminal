@@ -108,8 +108,8 @@ public final class TabItem: Identifiable {
 
     // MARK: What is kept between launches
 
-    /// Files the notes of a chat with no conversation id of its own.
-    var noteID = UUID().uuidString
+    /// Files what was on this tab's screen.
+    var screenID = UUID().uuidString
     /// The Claude conversation in this tab, while there is one.
     var conversation: SavedSession.Conversation?
     /// The process that conversation was read from.
@@ -139,7 +139,6 @@ public final class OcarinaModel {
             saveSession()
         }
     }
-    public var isSkillsVisible = false
 
     /// Keeps the Mac awake while Ocarina is open. On by default.
     public let sleepGuard: SleepGuard
@@ -158,8 +157,6 @@ public final class OcarinaModel {
     /// How the window is arranged and what launch does.
     public let preferences: Preferences
     public let voice: VoiceInput
-    /// Notes and checkpoints, per chat.
-    public let notes: ChatNotes
     let sessionStore: SessionStore
     private let stylist = TabStylist()
     @ObservationIgnored private let settingsWindow = SettingsWindow()
@@ -201,6 +198,10 @@ public final class OcarinaModel {
     /// What the transcript says, before Claude has renamed any of it.
     public private(set) var rawTasks: [AgentTask] = []
 
+    /// The same, in words worth reading. See `TaskNamer`.
+    var tasks: [AgentTask] { taskNamer.readable(rawTasks) }
+    @ObservationIgnored private let taskNamer = TaskNamer()
+
     // MARK: - Dropping
 
     /// A drag is over the terminal right now, so the panel can draw the target.
@@ -234,10 +235,6 @@ public final class OcarinaModel {
     /// somewhere else. See `Notifier`.
     public let notifier = Notifier()
 
-    /// What has been installed, what is going in, and what is waiting for an
-    /// agent. See `SkillShelf` for why a queue exists at all.
-    public let skills = SkillShelf()
-
     /// Whether the tab in front is running a coding agent.
     ///
     /// Matched the way the tab icon matches: on the naming layer's
@@ -253,32 +250,6 @@ public final class OcarinaModel {
 
     public var selectedTab: TabItem? {
         selectedTabID.flatMap { id in tabs.first { $0.id == id } }
-    }
-
-    /// Where a skill would go for the agent in the selected tab, or nil if
-    /// what is in that tab is not an agent.
-    ///
-    /// This decides whether the way in is drawn at all, and a shell has no
-    /// answer to "install this where" — a browser offering to install into
-    /// nowhere is worse than no browser.
-    ///
-    /// The foreground process straight off the monitor, and the tab's own name
-    /// for it only as a fallback. They are usually the same string, and the
-    /// difference is that one is ground truth read from the pty and the other
-    /// has been through a naming engine that publishes on its own schedule and
-    /// compares on what is *drawn*. For something that decides which directory
-    /// in somebody's home gets written to, the pty is the honest source — and
-    /// it is also the one that cannot be a tab-old when an agent starts inside
-    /// a shell that was already open.
-    public var skillHome: SkillHome? {
-        // A foreground the poll has read is the answer whatever it says: "zsh"
-        // means there is no agent here, not "ask somebody else". Falling
-        // through on it put the row back on a tab whose agent had just exited,
-        // because the tab's own name for the process had not caught up yet.
-        // The fallback is for the gap before the first poll lands, and for
-        // nothing else.
-        if let selectedForeground { return SkillHome.forProcess(selectedForeground) }
-        return SkillHome.forProcess(selectedTab?.processName)
     }
 
     /// What is at the front of the selected terminal, refreshed on the poll.
@@ -457,10 +428,8 @@ public final class OcarinaModel {
     ///
     /// It used to skip a hidden panel, then skip everything but an agent tab.
     /// Both savings are gone and deliberately: the menu bar decides what it
-    /// says about an agent from whether there is an unanswered ask, and the
-    /// sidebar decides whether to offer skills at all from what this poll
-    /// reads off the pty. A poll that stopped would leave both of them stuck
-    /// on whatever was true when it did.
+    /// says about an agent from whether there is an unanswered ask, and a poll
+    /// that stopped would leave it stuck on whatever was true when it did.
     ///
     /// What it costs when nothing is listening is a `snapshot()` and a `stat`
     /// every two seconds. The expensive half — parsing a transcript that can
@@ -544,24 +513,11 @@ public final class OcarinaModel {
 
             guard let self, self.selectedTabID == asking else { return }
             if let snapshot, let asking { self.noteConversation(snapshot, in: asking) }
-            // Recorded whatever else this poll decides. It is what the skills
-            // row is drawn from, and a `snapshot()` is a couple of calls into
-            // libproc — cheap enough to take on every poll rather than to
-            // arrange a second one for.
-            let wasHome = self.skillHome
             self.selectedForeground = snapshot?.foregroundProcessName
             // Where this tab actually is, which is not where it was started:
             // the shell reports it on every prompt, so a `cd` into a project
             // is what puts that project on the landing screen.
             self.noteProject(foreground: snapshot?.foregroundProcessName)
-            // An agent has just appeared in front of this tab. Anything asked
-            // for while there was nowhere to put it goes in now — which is the
-            // whole promise the browser makes when it takes a press on a plain
-            // shell. Only on the edge, so a poll that finds the same agent it
-            // found two seconds ago does not rescan the directory.
-            if let home = self.skillHome, wasHome?.directory != home.directory {
-                self.skills.drain(into: home)
-            }
             let signature = await Task.detached {
                 source.signature(
                     for: directory, startedAt: startedAt, processID: processID,
@@ -584,8 +540,9 @@ public final class OcarinaModel {
         }
     }
 
-    private func apply(_ read: [AgentTask]) {
+    func apply(_ read: [AgentTask]) {
         rawTasks = read
+        if stylingAllowed { taskNamer.request(read.map(\.prompt)) }
         refreshStatusItem()
     }
 
@@ -694,13 +651,11 @@ public final class OcarinaModel {
         namingService: TabNamingService = TabNamingService(),
         sleepGuard: SleepGuard? = nil,
         defaults: UserDefaults = .standard,
-        notes: ChatNotes = ChatNotes(),
         sessionStore: SessionStore = SessionStore()
     ) {
         self.defaults = defaults
         self.preferences = Preferences(defaults: defaults)
         self.sessionStore = sessionStore
-        self.notes = notes
         self.voice = VoiceInput(defaults: defaults)
         self.namingService = namingService
         self.sleepGuard = sleepGuard ?? SleepGuard(defaults: defaults)
@@ -823,10 +778,7 @@ public final class OcarinaModel {
         if let monitor = session.monitor {
             Task { await namingService.attach(monitor) }
         }
-        // At once rather than on the next poll. What is at the front of this
-        // terminal is what decides whether the sidebar offers skills, and two
-        // seconds of a row that should be there and is not reads as a feature
-        // that does not work.
+        // At once rather than on the next poll.
         if selecting { refreshTasks() }
         return tab
     }
@@ -838,6 +790,7 @@ public final class OcarinaModel {
         // that inherited it.
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         let surviving = tabs.filter { $0.id != id }
+        let wasSelected = selectedTabID == id
 
         // **The selection moves first.** Everything below tears the session
         // down, and `selectedSession` is `selectedTabID` looked up in
@@ -847,7 +800,7 @@ public final class OcarinaModel {
         // so closing one of several tabs flashed the empty state on the way to
         // the neighbour. Nothing was wrong with where it landed; it was what
         // you saw getting there.
-        if selectedTabID == id {
+        if wasSelected {
             // Back to the tab you came from, not the one next to it in the
             // column. The column is ordered by when a session was made and the
             // two you are moving between are rarely neighbours in it — closing
@@ -879,6 +832,12 @@ public final class OcarinaModel {
             usage = nil
             rawTasks = []
             lastTaskSignature = nil
+        } else if wasSelected {
+            // The list and the usage belong to the tab that just went.
+            rawTasks = []
+            lastTaskSignature = nil
+            refreshTasks()
+            Task { await refreshUsage() }
         }
         refreshStatusItem()
         saveSession()
@@ -930,7 +889,10 @@ public final class OcarinaModel {
     public func clearSelectedTerminal() { selectedSession?.clearScreen() }
 
     public func selectTab(_ id: UUID) {
-        guard id != selectedTabID else { return }
+        // A press on a tab's cross is also a press on the tab, and it can
+        // arrive after the tab has gone. Selecting it would leave nothing in
+        // front, which draws the start screen over the tabs still open.
+        guard id != selectedTabID, tabs.contains(where: { $0.id == id }) else { return }
         selectedTabID = id
         noteVisit(id)
         // Looking at it is the answer to it. Anything else — a button, a
@@ -975,10 +937,6 @@ public final class OcarinaModel {
     public func start() {
         Task { await namingService.start() }
         sleepGuard.start()
-        // Before anything is opened. The count on the sidebar's Skills row is
-        // read from this, and a row that says nothing until you have opened
-        // the browser once is a row that is wrong on every launch.
-        skills.refresh()
         let firstLaunch = !defaults.bool(forKey: Self.hasLaunchedKey)
         defaults.set(true, forKey: Self.hasLaunchedKey)
         let saved = sessionStore.load()
@@ -1138,30 +1096,6 @@ public final class OcarinaModel {
         if stylingAllowed { stylist.request(named.map(\.generatedTitle)) }
     }
 
-    // MARK: - Notes
-
-    /// Files the notes for the chat in front, or nil when there isn't one.
-    public var selectedChat: String? {
-        guard isAgentSelected, let tab = selectedTab else { return nil }
-        return Self.chat(for: tab)
-    }
-
-    static func chat(for tab: TabItem) -> String {
-        if let conversation = tab.conversation { return conversation.id }
-        let agent = agentPrefixes.first { tab.processName?.lowercased().hasPrefix($0) == true }
-        return "tab-\(tab.noteID)-\(agent ?? "chat")"
-    }
-
-    /// The last thing asked in this chat, in the words it was asked in.
-    public var lastAsk: String? { rawTasks.last?.prompt }
-
-    /// Saves what is selected in the terminal as a note on this chat.
-    public func saveSelectionToNotes() {
-        guard let chat = selectedChat, let text = selectedSession?.selectedText else { return }
-        notes.add(text, as: .note, to: chat)
-        preferences.showsNotes = true
-    }
-
     public func showSettings() { settingsWindow.show(self) }
 
     // MARK: - The session, between launches
@@ -1215,8 +1149,8 @@ public final class OcarinaModel {
             workingDirectory: exists ? directory : FileManager.default.homeDirectoryForCurrentUser,
             selecting: false
         )
-        tab.noteID = saved.noteID
-        if conversation == nil, let screen = sessionStore.screen(for: saved.noteID) {
+        tab.screenID = saved.screenID
+        if conversation == nil, let screen = sessionStore.screen(for: saved.screenID) {
             sessions[tab.id]?.showEarlier(screen.text, from: screen.savedAt)
         }
         tab.conversation = exists ? conversation : nil
@@ -1269,10 +1203,7 @@ public final class OcarinaModel {
         tab.resumingUntil = nil
         tab.conversationProcess = live.processID
         guard tab.conversation?.id != live.id else { return }
-        let before = Self.chat(for: tab)
-        let wasUnfiled = tab.conversation == nil
         tab.conversation = SavedSession.Conversation(id: live.id, directory: live.directory.path)
-        if wasUnfiled { notes.move(from: before, to: live.id) }
         saveSession()
     }
 
@@ -1284,7 +1215,7 @@ public final class OcarinaModel {
             guard let terminal = sessions[tab.id], terminal.hasUnsavedOutput,
                   !terminal.isAsRestored else { continue }
             terminal.hasUnsavedOutput = false
-            sessionStore.saveScreen(terminal.screenText, for: tab.noteID)
+            sessionStore.saveScreen(terminal.screenText, for: tab.screenID)
         }
     }
 
@@ -1301,7 +1232,7 @@ public final class OcarinaModel {
                     isPinned: tab.isPinned,
                     icon: tab.chosenIcon,
                     conversation: tab.conversation,
-                    noteID: tab.noteID
+                    screenID: tab.screenID
                 )
             },
             selected: selectedTabID.flatMap { id in tabs.firstIndex { $0.id == id } }

@@ -1,4 +1,5 @@
 import AppKit
+import OcarinaTerminalContext
 import Foundation
 
 /// Lets the app take a picture of its own window.
@@ -16,7 +17,7 @@ import Foundation
 ///     OCARINA_SHOT=/tmp/shot.png \
 ///     OCARINA_SHOT_RUN='claude' \
 ///     OCARINA_SHOT_AFTER=8 \
-///     OCARINA_SHOT_STATE=skills \
+///     OCARINA_SHOT_STATE=voice \
 ///     build/Kazoo.app/Contents/MacOS/Kazoo
 ///
 /// `OCARINA_SHOT_RUN` opens a tab in the working directory and types the
@@ -30,7 +31,7 @@ import Foundation
 /// | Value | What it opens |
 /// |---|---|
 /// | `settings` | the settings window |
-/// | `skills` | the skills shelf |
+/// | `voice` | the voice bar, listening |
 /// | `quick` | the quick actions drawer |
 /// | `empty` | closes every tab, leaving the landing board |
 ///
@@ -93,11 +94,19 @@ public enum WindowShot {
     private static func open(_ state: String, on model: OcarinaModel) {
         switch state {
         case "settings": model.showSettings()
-        case "skills": model.isSkillsVisible = true
         case "voice":
             model.voice.phase = .listening
             model.voice.words = "Fix the total on the checkout page"
             model.voice.level = 0.7
+        case "tasks":
+            let asks: [(String, Double, AgentTask.State)] = [
+                ("Write the sign-up tests", 9000, .finished), ("Add a dark mode switch", 7000, .finished),
+                ("Keep the cart after a refresh", 4000, .finished),
+                ("Fix the total on the checkout page", 300, .working),
+            ]
+            model.apply(asks.map {
+                AgentTask(id: $0.0, title: $0.0, prompt: $0.0, askedAt: Date(timeIntervalSinceNow: -$0.1), state: $0.2)
+            })
         case "empty":
             // The landing board is what the window draws with nothing open, so
             // the way to photograph it is to close what the launch opened.
@@ -108,7 +117,6 @@ public enum WindowShot {
 
     /// Puts back whatever `open` raised, so nothing is left holding the app.
     private static func close(_ state: String, on model: OcarinaModel) {
-        model.isSkillsVisible = false
     }
 
     /// Draws the window into a PNG.

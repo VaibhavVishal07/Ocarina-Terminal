@@ -15,8 +15,8 @@ public final class Preferences {
     public var showsTabs: Bool {
         didSet { defaults.set(showsTabs, forKey: Key.tabs) }
     }
-    public var showsNotes: Bool {
-        didSet { defaults.set(showsNotes, forKey: Key.notes) }
+    public var showsTasks: Bool {
+        didSet { defaults.set(showsTasks, forKey: Key.tasks) }
     }
     /// On, launch opens the tabs you quit with. Off, it opens a fresh one.
     /// Pinned tabs come back either way.
@@ -27,7 +27,7 @@ public final class Preferences {
     private enum Key {
         static let placement = "ocarina.tabs.placement"
         static let tabs = "ocarina.tabs.visible"
-        static let notes = "ocarina.notes.visible"
+        static let tasks = "ocarina.tasks.visible"
         static let restore = "ocarina.session.restore"
     }
 
@@ -38,7 +38,7 @@ public final class Preferences {
         tabPlacement = defaults.string(forKey: Key.placement)
             .flatMap(TabPlacement.init(rawValue:)) ?? .left
         showsTabs = defaults.object(forKey: Key.tabs) as? Bool ?? true
-        showsNotes = defaults.object(forKey: Key.notes) as? Bool ?? true
+        showsTasks = defaults.object(forKey: Key.tasks) as? Bool ?? true
         restoresSession = defaults.object(forKey: Key.restore) as? Bool ?? true
     }
 }

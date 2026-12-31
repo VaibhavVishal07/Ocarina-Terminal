@@ -14,7 +14,7 @@ struct SettingsView: View {
                     Text("Across the top").tag(Preferences.TabPlacement.top)
                 }
                 Toggle("Show tabs", isOn: $preferences.showsTabs)
-                Toggle("Show notes beside a chat", isOn: $preferences.showsNotes)
+                Toggle("Show tasks beside a chat", isOn: $preferences.showsTasks)
             }
 
             Section {

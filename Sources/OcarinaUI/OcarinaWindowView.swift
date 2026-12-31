@@ -2,17 +2,14 @@ import AppKit
 import OcarinaTerminalContext
 import SwiftUI
 
-/// The window: tabs, terminal, and notes beside a chat. See `Glass`.
+/// The window: tabs, terminal, and tasks beside a chat. See `Glass`.
 public struct OcarinaWindowView: View {
     /// Below this the terminal gets too narrow with both panels open.
     public static let minimumSize = CGSize(width: 760, height: 440)
-    static let notesWidth: CGFloat = 250
+
+    static let tasksWidth: CGFloat = 250
 
     private let model: OcarinaModel
-
-    /// Drives the usage card's countdown, whose finest unit is a minute.
-    @State private var now = Date()
-    private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     public init(model: OcarinaModel) { self.model = model }
 
@@ -33,19 +30,13 @@ public struct OcarinaWindowView: View {
                 }
                 // Over the terminal, not under it: the terminal keeps its
                 // full height, and nothing in it is redrawn to make room.
-                terminal.overlay(alignment: .bottom) {
-                    if model.voice.phase != .idle, model.selectedSession != nil {
-                        VoiceBar(model: model).padding(10)
-                    }
+                terminal.overlay(alignment: .bottomTrailing) {
+                    if model.selectedSession != nil { VoiceBar(model: model).padding(12) }
                 }
-                if let chat = model.selectedChat, model.preferences.showsNotes {
-                    VStack(spacing: 0) {
-                        NotesPanelView(notes: model.notes, chat: chat, lastAsk: model.lastAsk)
-                        Divider().overlay(theme.separator)
-                        UsageCardView(usage: model.usage, now: now)
-                    }
-                    .frame(width: Self.notesWidth)
-                    .glassPanel(theme, opacity: GlassEdge.notesTint)
+                if model.isAgentSelected, model.preferences.showsTasks {
+                    TasksPanelView(tasks: model.tasks)
+                        .frame(width: Self.tasksWidth)
+                        .glassPanel(theme, opacity: GlassEdge.sideTint)
                 }
             }
             .padding(.leading, showsTabs && model.preferences.tabPlacement == .left ? 0 : GlassEdge.gap)
@@ -54,33 +45,11 @@ public struct OcarinaWindowView: View {
         // Showing a panel resizes the terminal, and every frame of an animated
         // resize is a SIGWINCH the shell repaints through. So nothing slides.
         .transaction(value: model.preferences.showsTabs) { $0.animation = nil }
-        .transaction(value: model.preferences.showsNotes) { $0.animation = nil }
+        .transaction(value: model.preferences.showsTasks) { $0.animation = nil }
         // Keeps the type readable over whatever the glass is in front of.
         .background(theme.chrome.bed.color.opacity(GlassEdge.windowTint).ignoresSafeArea())
-        .overlay {
-            if model.isSkillsVisible {
-                ZStack {
-                    Color.black.opacity(0.25)
-                        .ignoresSafeArea()
-                        .contentShape(.rect)
-                        .onTapGesture { model.isSkillsVisible = false }
-                    SkillsView(
-                        home: model.skillHome,
-                        shelf: model.skills,
-                        startClaude: {
-                            model.isSkillsVisible = false
-                            model.startClaude()
-                        },
-                        // Typed, not run: it waits at the prompt.
-                        askAgent: { model.typeAtPrompt($0) },
-                        close: { model.isSkillsVisible = false }
-                    )
-                }
-            }
-        }
         .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
         .onAppear { model.start() }
-        .onReceive(clock) { now = $0 }
         .onChange(of: model.selectedTab?.title, initial: true) { _, title in
             Self.mainWindow?.title = title ?? AppIdentity.product
         }
@@ -122,14 +91,6 @@ public struct OcarinaWindowView: View {
         .overlay { if model.isDropTarget { DropZoneView() } }
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
-                // Said out here too, because the browser is a modal you close.
-                if let notice = model.skills.notice {
-                    SkillNoticeView(
-                        notice: notice,
-                        act: { model.skills.dismissNotice(); model.startClaude() },
-                        dismiss: { model.skills.dismissNotice() }
-                    )
-                }
                 if let code = model.selectedFailure, model.isErrorBannerVisible {
                     ErrorBannerView(
                         exitCode: code,

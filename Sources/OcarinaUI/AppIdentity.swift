@@ -21,6 +21,12 @@ public enum AppIdentity {
         return stated.isEmpty ? "Ocarina" : stated
     }()
 
+    /// Where Ocarina keeps its own files.
+    static let supportFolder: URL = (FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ?? FileManager.default.temporaryDirectory)
+        .appendingPathComponent("Ocarina", isDirectory: true)
+
     /// The product, without any build qualifier. This is the brand, and it is
     /// the same word whichever build you are running.
     public static let product = "Ocarina"

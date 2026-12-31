@@ -15,7 +15,6 @@ func isolatedModel(
         namingService: naming,
         sleepGuard: SleepGuard(isEnabled: false, defaults: defaults),
         defaults: defaults,
-        notes: ChatNotes(directory: folder.appendingPathComponent("Notes")),
         sessionStore: SessionStore(folder: folder)
     )
 }
@@ -31,9 +30,9 @@ func temporaryFolder() -> URL {
 struct SessionTests {
     private func saved(_ folder: URL, clean: Bool) -> SavedSession {
         SavedSession(tabs: [
-            .init(directory: folder.path, isPinned: true, noteID: "a"),
-            .init(directory: folder.path, name: "Payments", noteID: "b"),
-            .init(directory: folder.path, noteID: "c"),
+            .init(directory: folder.path, isPinned: true, screenID: "a"),
+            .init(directory: folder.path, name: "Payments", screenID: "b"),
+            .init(directory: folder.path, screenID: "c"),
         ], selected: 1, endedCleanly: clean)
     }
 
@@ -53,8 +52,8 @@ struct SessionTests {
     func screensArePruned() {
         let store = SessionStore(folder: temporaryFolder())
         ["a", "b", "z"].forEach { store.saveScreen("text", for: $0) }
-        store.save(SavedSession(tabs: [.init(directory: "/", noteID: "a")]),
-                   keeping: [.init(directory: "/", noteID: "b")])
+        store.save(SavedSession(tabs: [.init(directory: "/", screenID: "a")]),
+                   keeping: [.init(directory: "/", screenID: "b")])
         #expect(store.screen(for: "a") != nil && store.screen(for: "b") != nil)
         #expect(store.screen(for: "z") == nil)
     }

@@ -23,8 +23,8 @@ struct SavedSession: Codable, Equatable {
         /// Only an icon chosen by hand.
         var icon: String?
         var conversation: Conversation?
-        /// Files the notes of a chat that has no conversation id.
-        var noteID: String
+        /// Files what was on this tab's screen.
+        var screenID: String
     }
 
     var tabs: [Tab] = []
@@ -43,7 +43,7 @@ public struct SessionStore: Sendable {
     let folder: URL
 
     public init(folder: URL? = nil) {
-        self.folder = folder ?? ChatNotes.defaultDirectory.deletingLastPathComponent()
+        self.folder = folder ?? AppIdentity.supportFolder
             .appendingPathComponent("Sessions", isDirectory: true)
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "development", isDirectory: true)
     }
@@ -61,7 +61,7 @@ public struct SessionStore: Sendable {
         guard let data = try? JSONEncoder().encode(session) else { return }
         write(data, to: file)
         // Screens of tabs that have been closed.
-        let open = Set((session.tabs + unopened).map { $0.noteID + ".txt" })
+        let open = Set((session.tabs + unopened).map { $0.screenID + ".txt" })
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         where name.hasSuffix(".txt") && !open.contains(name) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))

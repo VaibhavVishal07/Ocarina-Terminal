@@ -73,7 +73,7 @@ private func run() {
     leading.layoutAttribute = .leading
     window.addTitlebarAccessoryViewController(leading)
     let trailing = NSTitlebarAccessoryViewController()
-    trailing.view = accessory(NotesToggle(model: model))
+    trailing.view = accessory(TasksToggle(model: model))
     trailing.layoutAttribute = .trailing
     window.addTitlebarAccessoryViewController(trailing)
     window.center()

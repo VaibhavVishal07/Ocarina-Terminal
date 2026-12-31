@@ -10,7 +10,7 @@
 
 </div>
 
-<img src="docs/images/window.png" alt="The Ocarina window: pinned tabs and open tabs on the left, and the terminal on the right">
+<img src="docs/images/window.png" alt="The Ocarina window: pinned tabs and open tabs on the left, and the terminal with its microphone on the right">
 
 ## Download
 
@@ -27,11 +27,12 @@ with the project underneath. Rename a tab yourself and Ocarina leaves it alone.
 it becomes a tile with an icon. Tabs can sit on the left or across the top, and
 both side panels hide.
 
-**Notes beside each chat.** Write decisions and checkpoints next to a Claude
-conversation. They are stored with that conversation and return when you resume
-it. The panel also shows the tokens used and when the allowance refreshes.
+**A task list you can read.** Beside each Claude chat is what you asked for, in
+short plain words: what is in progress, then what is finished and when. Hover a
+task for exactly what you typed. The side panel shows the tokens used and when
+the allowance refreshes.
 
-**Speak instead of typing.** Press ⇧⌘Space, talk, and press Return. macOS turns
+**Speak instead of typing.** Press ⌘E or the microphone in the corner, talk, and press Return. macOS turns
 the sound into words on the Mac. For the first few sentences Ocarina plays the
 recording to each English accent the Mac has, and keeps the one that is most
 sure. Misheard words are then corrected. In an agent's tab the words are sent;
@@ -41,20 +42,17 @@ in a plain shell they are typed and left for you to run.
 Claude chats resume, and plain terminals show what was last on screen. Settings
 has a "Start fresh" choice, which applies after a normal quit.
 
-**Stays awake.** The Mac stays awake while Ocarina is open. Both
-switches are at the foot of the tabs panel, and "Awake, Lid Shut" is off
-until you turn it on. On battery it stops at 10%.
-
-**Skills.** Describe a job and add one of 216 skills to Claude Code, with a short
-guide to what a skill is and how to use it.
+**Stays awake.** The Mac stays awake while Ocarina is open. Two
+switches at the foot of the tabs panel control it: "Awake, Lid Open", and "Awake,
+Lid Shut Too", which is off until you turn it on. On battery it stops at 10%.
 
 **Help when it goes wrong.** Pasting several lines shows them to you first. When
 a command fails, "Explain this" asks Claude what broke.
 
 ## What leaves your Mac
 
-Ocarina has no server and collects nothing. Sound is never sent anywhere. Two
-things use the `claude` you already have, on your account: naming a tab, and
+Ocarina has no server and collects nothing. Sound is never sent anywhere. The
+`claude` you already have, on your account, names tabs and tasks and answers
 "Explain this". Correcting speech uses Apple's on-device model when it is turned
 on, and `claude` when it is not; that sends the words, not the sound.
 
@@ -128,10 +126,9 @@ was named for it. A session with no directory of its own starts at home.
 | ⌘D | Pin or unpin the tab |
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
 | ⌘1 to ⌘9 | Go to that tab |
-| ⇧⌘Space | Speak; again to send |
-| ⇧⌘S | Save the selection to notes |
+| ⌘E | Speak; again to send |
 | ⌃⌘S | Show or hide tabs |
-| ⌥⌘0 | Show or hide notes |
+| ⌥⌘0 | Show or hide tasks |
 | ⌘K | Clear the terminal |
 | ⌘V | Paste, with a look first when it is several lines |
 | ⌘, | Settings |
@@ -151,14 +148,13 @@ Sources/OcarinaUI/
   OcarinaModel             tabs, selection, pinning, what is saved
   OcarinaWindowView        the window; Glass.swift is what it is made of
   TabStripView, TabDrag    the tabs, on the left or across the top
-  ChatNotes                notes and checkpoints, one file per chat
+  TasksPanelView           the task list; TaskNamer puts it in plain words
   SavedSession             what comes back after a quit or a crash
   VoiceInput               microphone, accents; SpeechCorrector fixes the words
   SleepGuard               awake, and awake with the lid closed
 ```
 
-Saved tabs are in `~/Library/Application Support/Ocarina/Sessions`, and notes are
-beside them in `Notes`.
+Saved tabs are in `~/Library/Application Support/Ocarina/Sessions`.
 
 ## Licence
 

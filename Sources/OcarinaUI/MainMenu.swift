@@ -52,9 +52,7 @@ public final class MainMenuController: NSObject {
             item("Paste", #selector(pasteWithReview), "v"),
             chainItem("Select All", #selector(NSText.selectAll(_:)), "a"),
             .separator(),
-            item("Speak", #selector(speak), " ", modifiers: [.command, .shift]),
-            item("Save Selection to Notes", #selector(saveSelection), "s",
-                 modifiers: [.command, .shift])
+            item("Speak", #selector(speak), "e")
         ]))
 
         // Moving between sessions lives here rather than in a Window menu of
@@ -64,7 +62,7 @@ public final class MainMenuController: NSObject {
         // menu at all.
         menu.addItem(submenu(named: "View", items: [
             item("Hide Tabs", #selector(toggleTabs), "s", modifiers: [.command, .control]),
-            item("Hide Notes", #selector(toggleNotes), "0", modifiers: [.command, .option]),
+            item("Hide Tasks", #selector(toggleTasks), "0", modifiers: [.command, .option]),
             .separator(),
             item("Tabs on the Left", #selector(tabsLeft)),
             item("Tabs Across the Top", #selector(tabsTop)),
@@ -173,15 +171,13 @@ public final class MainMenuController: NSObject {
 
     @objc private func reopenLastSession() { model.reopenLastSession() }
 
-    @objc private func saveSelection() { model.saveSelectionToNotes() }
-
     @objc private func speak() {
         model.voice.phase == .listening ? model.sendVoice() : model.startVoice()
     }
 
     @objc private func toggleTabs() { model.preferences.showsTabs.toggle() }
 
-    @objc private func toggleNotes() { model.preferences.showsNotes.toggle() }
+    @objc private func toggleTasks() { model.preferences.showsTasks.toggle() }
 
     @objc private func tabsLeft() { place(.left) }
 
@@ -224,16 +220,14 @@ extension MainMenuController: NSMenuItemValidation {
             return model.selectedTab != nil
         case #selector(reopenLastSession):
             return model.hasUnopenedSession
-        case #selector(saveSelection):
-            return model.selectedChat != nil && model.selectedSession?.selectedText != nil
         case #selector(speak):
             menuItem.title = model.voice.phase == .listening ? "Send What I Said" : "Speak"
             return model.selectedSession != nil && model.voice.phase != .finishing
         case #selector(toggleTabs):
             menuItem.title = model.preferences.showsTabs ? "Hide Tabs" : "Show Tabs"
             return !model.tabs.isEmpty
-        case #selector(toggleNotes):
-            menuItem.title = model.preferences.showsNotes ? "Hide Notes" : "Show Notes"
+        case #selector(toggleTasks):
+            menuItem.title = model.preferences.showsTasks ? "Hide Tasks" : "Show Tasks"
             return model.isAgentSelected
         case #selector(tabsLeft):
             menuItem.state = model.preferences.tabPlacement == .left ? .on : .off

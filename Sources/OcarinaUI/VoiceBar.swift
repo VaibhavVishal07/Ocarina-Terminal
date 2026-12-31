@@ -1,13 +1,31 @@
 import SwiftUI
 
-/// What is being heard, over the foot of the terminal. Only there while
-/// somebody is speaking, or when it could not hear them.
+/// A microphone in the corner of the terminal. Speaking opens it out into what
+/// is being heard, and it closes again when that has been sent.
 struct VoiceBar: View {
     @Environment(\.theme) private var theme
     let model: OcarinaModel
     private var voice: VoiceInput { model.voice }
 
     var body: some View {
+        if voice.phase == .idle { microphone } else { bar }
+    }
+
+    private var microphone: some View {
+        Button { model.startVoice() } label: {
+            Image(systemName: "mic.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.chrome.textPrimary.color)
+                .frame(width: 40, height: 40)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glass(cornerRadius: 20, tint: theme.chrome.bed.color.opacity(0.6), isInteractive: true)
+        .help("Speak (⌘E)")
+        .accessibilityLabel("Speak")
+    }
+
+    private var bar: some View {
         HStack(spacing: 10) {
             switch voice.phase {
             case .idle:
@@ -29,9 +47,9 @@ struct VoiceBar: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
-        .frame(height: 36)
-        .frame(maxWidth: 520)
-        .glass(cornerRadius: 18, tint: theme.chrome.bed.color.opacity(0.8))
+        .frame(height: 40)
+        .frame(maxWidth: 480)
+        .glass(cornerRadius: 20, tint: theme.chrome.bed.color.opacity(0.8))
     }
 
     private func said(_ text: String, isPlaceholder: Bool) -> some View {

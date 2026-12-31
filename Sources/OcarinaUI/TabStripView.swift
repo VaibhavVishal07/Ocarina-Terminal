@@ -39,15 +39,23 @@ struct TabStripView: View {
 
     // MARK: - Staying awake
 
-    private static let awakeHelp = "This Mac doesn’t sleep while Ocarina is open."
+    private static let awakeHelp = "This Mac doesn’t sleep while Ocarina is running, as long as the lid is open."
     private static let lidHelp = """
-        Agents keep working with the lid shut. The Mac can get warm, so don’t put it in a bag. \
+        This Mac doesn’t sleep with the lid open or shut. The Mac can get warm, so don’t put it in a bag. \
         On battery it sleeps as usual at \(SleepGuard.lowBattery)%.
         """
 
     private var awake: SleepGuard { model.sleepGuard }
 
-    /// Reads off when the Mac is not being kept awake at all.
+    /// Off takes the lid with it, so turning this back on never quietly
+    /// brings the other one along.
+    private var open: Binding<Bool> {
+        Binding { awake.isEnabled } set: { isOn in
+            if !isOn { awake.coversClosedLid = false }
+            awake.isEnabled = isOn
+        }
+    }
+
     private var lid: Binding<Bool> {
         Binding { awake.isEnabled && awake.coversClosedLid } set: { isOn in
             if isOn { awake.isEnabled = true }
@@ -69,7 +77,7 @@ struct TabStripView: View {
                 VStack(spacing: 0) {
                     pinnedGrid
                     divider
-                    VStack(spacing: 1) {
+                    VStack(spacing: 3) {
                         ActionRow(symbol: "plus", title: "New Tab", trailing: "⌘T") { model.newTab() }
                         ForEach(Array(loose.enumerated()), id: \.element.id) { index, tab in
                             row(tab).overlay(alignment: .top) { marker(before: tab, at: index) }
@@ -82,12 +90,9 @@ struct TabStripView: View {
             .scrollIndicators(.never)
 
             VStack(spacing: 1) {
-                SwitchRow(symbol: "cup.and.saucer", title: "Always Awake", help: Self.awakeHelp, isOn: Binding { awake.isEnabled } set: { awake.isEnabled = $0 })
-                SwitchRow(symbol: "laptopcomputer", title: "Awake, Lid Shut", help: Self.lidHelp, isOn: lid)
-                ActionRow(
-                    symbol: "square.stack", title: "Skills",
-                    trailing: model.skills.total > 0 ? "\(model.skills.total)" : ""
-                ) { model.isSkillsVisible = true }
+                if let usage = model.usage { UsageLine(usage: usage) }
+                SwitchRow(symbol: "cup.and.saucer", title: "Awake, Lid Open", help: Self.awakeHelp, isOn: open)
+                SwitchRow(symbol: "laptopcomputer", title: "Awake, Lid Shut Too", help: Self.lidHelp, isOn: lid)
                 ActionRow(symbol: "gearshape", title: "Settings", trailing: "⌘,") {
                     model.showSettings()
                 }
@@ -176,7 +181,7 @@ struct TabStripView: View {
                 HStack(spacing: 2) {
                     ForEach(Array(loose.enumerated()), id: \.element.id) { index, tab in
                         row(tab)
-                            .frame(width: 176)
+                            .frame(width: 188)
                             .overlay(alignment: .leading) { marker(before: tab, at: index) }
                     }
                     IconButton(symbol: "plus", help: "New Tab (⌘T)") { model.newTab() }
@@ -184,13 +189,13 @@ struct TabStripView: View {
                 }
             }
             .scrollIndicators(.never)
+            if let usage = model.usage { UsageLine(usage: usage).fixedSize() }
             IconButton(
-                symbol: "cup.and.saucer", help: "Always Awake", isOn: awake.isEnabled
-            ) { awake.isEnabled.toggle() }
+                symbol: "cup.and.saucer", help: "Awake, Lid Open", isOn: awake.isEnabled
+            ) { open.wrappedValue.toggle() }
             IconButton(
-                symbol: "laptopcomputer", help: "Awake, Lid Shut", isOn: lid.wrappedValue
+                symbol: "laptopcomputer", help: "Awake, Lid Shut Too", isOn: lid.wrappedValue
             ) { lid.wrappedValue.toggle() }
-            IconButton(symbol: "square.stack", help: "Skills") { model.isSkillsVisible = true }
             IconButton(symbol: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
         }
         .padding(.horizontal, 10)
@@ -389,7 +394,7 @@ private struct PinnedTile: View {
             }
         }
         .frame(maxWidth: showsLabel ? .infinity : 34)
-        .frame(width: showsLabel ? nil : 34, height: showsLabel ? 52 : 28)
+        .frame(width: showsLabel ? nil : 34, height: showsLabel ? 60 : 32)
         .contentShape(.rect)
         .glass(
             cornerRadius: showsLabel ? 11 : 8,
@@ -461,10 +466,10 @@ private struct TabRow: View {
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: isCompact ? 28 : (tab.detail == nil ? 30 : 40))
+        .padding(.horizontal, isCompact ? 10 : 12)
+        .frame(maxWidth: .infinity, minHeight: isCompact ? 32 : (tab.detail == nil ? 38 : 50))
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(theme.chrome.rowSelected.color.opacity(isSelected ? 0.12 : isHovered ? 0.06 : 0))
         }
         .onHover { isHovered = $0 }
@@ -530,8 +535,8 @@ private struct ActionRow: View {
                     .foregroundStyle(theme.chrome.textTertiary.color)
             }
             .foregroundStyle(theme.chrome.textSecondary.color)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
             .background {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(theme.chrome.rowHover.color.opacity(isHovered ? 0.06 : 0))
@@ -554,15 +559,15 @@ private struct SwitchRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 12)).frame(width: 16)
-            Text(title).font(theme.uiFont(12))
+            Text(title).font(theme.uiFont(12)).lineLimit(1).fixedSize()
             Spacer(minLength: 4)
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 .tint(theme.chrome.accent.color)
         }
         .foregroundStyle(theme.chrome.textSecondary.color)
-        .padding(.horizontal, 8)
-        .frame(height: 28)
+        .padding(.horizontal, 12)
+        .frame(height: 34)
         .contentShape(.rect)
         .onTapGesture { isOn.toggle() }
         .help(help)
@@ -595,6 +600,38 @@ private struct TabButton: View {
         .onHover { isHovered = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+/// Shows and hides the tabs, from the titlebar.
+public struct TabsToggle: View {
+    private let model: OcarinaModel
+    public init(model: OcarinaModel) { self.model = model }
+
+    public var body: some View {
+        if !model.tabs.isEmpty {
+            IconButton(
+                symbol: model.preferences.tabPlacement == .left ? "sidebar.left" : "rectangle.topthird.inset.filled",
+                help: model.preferences.showsTabs ? "Hide Tabs" : "Show Tabs"
+            ) { model.preferences.showsTabs.toggle() }
+            .padding(.leading, 4)
+        }
+    }
+}
+
+/// Shows and hides the tasks. Only there when the tab in front has a chat.
+public struct TasksToggle: View {
+    private let model: OcarinaModel
+    public init(model: OcarinaModel) { self.model = model }
+
+    public var body: some View {
+        if model.isAgentSelected {
+            IconButton(
+                symbol: "sidebar.right",
+                help: model.preferences.showsTasks ? "Hide Tasks" : "Show Tasks"
+            ) { model.preferences.showsTasks.toggle() }
+            .padding(.trailing, 8)
+        }
     }
 }
 

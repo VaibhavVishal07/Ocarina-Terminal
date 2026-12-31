@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The window is one sheet of glass. The tabs sit straight on it, and the
-/// terminal and the notes are panels floating in it.
+/// terminal and the tasks are panels floating in it.
 extension View {
     /// A small raised thing on the glass: a tile, a chip, a sheet.
     ///
@@ -37,7 +37,7 @@ enum GlassEdge {
     /// How dark the glass is: the window itself, then the panes on it. The
     /// terminal is the darkest, being the pane you read all day.
     static let windowTint = 0.46
-    static let notesTint = 0.34
+    static let sideTint = 0.34
     static let terminalTint = 0.62
     static let panelCorner: CGFloat = 12
     static let gap: CGFloat = 8

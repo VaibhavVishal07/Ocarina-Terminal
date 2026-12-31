@@ -104,4 +104,15 @@ struct CloseTabTests {
         model.closeTab(a.id)
         #expect(model.selectedTabID == b.id)
     }
+
+    @Test("The press that closed a tab does not go on to select it")
+    func closedTabIsNotSelected() {
+        let model = isolatedModel()
+        let first = model.newTab(), second = model.newTab()
+        defer { model.closeTab(first.id) }
+        model.closeTab(second.id)
+        model.selectTab(second.id)
+        #expect(model.selectedTabID == first.id)
+        #expect(model.selectedSession != nil)
+    }
 }
