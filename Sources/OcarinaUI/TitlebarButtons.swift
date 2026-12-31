@@ -16,18 +16,25 @@ public struct TabsToggle: View {
     }
 }
 
-/// Shows and hides the notes. Only there when the tab in front has a chat.
+/// Speaking, and the notes, which are only there when the tab has a chat.
 public struct NotesToggle: View {
     private let model: OcarinaModel
     public init(model: OcarinaModel) { self.model = model }
 
     public var body: some View {
-        if model.isAgentSelected {
-            IconButton(
-                symbol: "sidebar.right",
-                help: model.preferences.showsNotes ? "Hide Notes" : "Show Notes"
-            ) { model.preferences.showsNotes.toggle() }
-            .padding(.trailing, 8)
+        HStack(spacing: 4) {
+            if model.selectedSession != nil {
+                IconButton(symbol: "mic", help: "Speak (⇧⌘Space)") {
+                    model.voice.phase == .listening ? model.sendVoice() : model.startVoice()
+                }
+            }
+            if model.isAgentSelected {
+                IconButton(
+                    symbol: "sidebar.right",
+                    help: model.preferences.showsNotes ? "Hide Notes" : "Show Notes"
+                ) { model.preferences.showsNotes.toggle() }
+            }
         }
+        .padding(.trailing, 8)
     }
 }

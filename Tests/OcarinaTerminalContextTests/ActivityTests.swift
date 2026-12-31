@@ -32,7 +32,8 @@ struct ActivityTests {
         for _ in 0..<liveProcessPollAttempts {
             // Any name will not do: until it has exec'd, the child still goes by
             // the name of the process that forked it, which is no shell.
-            if await monitor.snapshot().activity == .idle { break }
+            let now = await monitor.snapshot()
+            if now.foregroundProcessName != nil, now.activity == .idle { break }
             try? await Task.sleep(for: .milliseconds(50))
         }
 

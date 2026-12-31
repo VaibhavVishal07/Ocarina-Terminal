@@ -83,10 +83,7 @@ public final class MainMenuController: NSObject {
             // nobody opens — it is here so ⌘4 has somewhere to be registered.
             goToSubmenu(),
             .separator(),
-            item("Clear Terminal", #selector(clearTerminal), "k"),
-            .separator(),
-            item("Keep This Mac Awake", #selector(toggleSleepGuard)),
-            item("Stay Awake with the Lid Closed", #selector(toggleLid))
+            item("Clear Terminal", #selector(clearTerminal), "k")
         ]))
     }
 
@@ -209,10 +206,6 @@ public final class MainMenuController: NSObject {
         model.requestPaste(NSPasteboard.general.string(forType: .string))
     }
 
-    @objc private func toggleSleepGuard() { model.sleepGuard.isEnabled.toggle() }
-
-    @objc private func toggleLid() { model.sleepGuard.coversClosedLid.toggle() }
-
     @objc private func showFeedback() { model.isFeedbackVisible = true }
 
     @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(nil) }
@@ -257,12 +250,6 @@ extension MainMenuController: NSMenuItemValidation {
             return model.tabs.count > 1
         case #selector(goToSession(_:)):
             return menuItem.tag <= model.tabs.count
-        case #selector(toggleSleepGuard):
-            menuItem.state = model.sleepGuard.isHolding ? .on : .off
-            return true
-        case #selector(toggleLid):
-            menuItem.state = model.sleepGuard.coversClosedLid && model.sleepGuard.isEnabled ? .on : .off
-            return true
         default:
             return true
         }

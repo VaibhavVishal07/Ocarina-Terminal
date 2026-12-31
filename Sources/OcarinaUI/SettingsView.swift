@@ -7,7 +7,6 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var preferences = model.preferences
-        @Bindable var awake = model.sleepGuard
         Form {
             Section("Window") {
                 Picker("Tabs", selection: $preferences.tabPlacement) {
@@ -16,7 +15,6 @@ struct SettingsView: View {
                 }
                 Toggle("Show tabs", isOn: $preferences.showsTabs)
                 Toggle("Show notes beside a chat", isOn: $preferences.showsNotes)
-                Toggle("Show the voice bar", isOn: $preferences.showsVoice)
             }
 
             Section {
@@ -26,18 +24,6 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("Claude conversations resume where you left them. Other tabs reopen in the same folder. Pinned tabs always come back.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Section {
-                Toggle("Keep this Mac awake while Ocarina is open", isOn: $awake.isEnabled)
-                Toggle("Stay awake with the lid closed", isOn: $awake.coversClosedLid)
-                    .disabled(!awake.isEnabled)
-            } footer: {
-                Text("With the lid closed the Mac keeps running and can get warm, so don’t put it in a bag. On battery it sleeps as usual at \(SleepGuard.lowBattery)%.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)

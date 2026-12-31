@@ -10,7 +10,7 @@
 
 </div>
 
-<img src="docs/images/window.png" alt="The Ocarina window: pinned tabs and open tabs on the left, the terminal on the right, and the voice bar under it">
+<img src="docs/images/window.png" alt="The Ocarina window: pinned tabs and open tabs on the left, and the terminal on the right">
 
 ## Download
 
@@ -41,8 +41,9 @@ in a plain shell they are typed and left for you to run.
 Claude chats resume, and plain terminals show what was last on screen. Settings
 has a "Start fresh" choice, which applies after a normal quit.
 
-**Stays awake.** The Mac stays awake while Ocarina is open. "Stay awake with the
-lid closed" is off until you turn it on. On battery it stops at 10%.
+**Stays awake.** The Mac stays awake while Ocarina is open. Both
+switches are at the foot of the tabs panel, and "Awake, Lid Shut" is off
+until you turn it on. On battery it stops at 10%.
 
 **Skills.** Describe a job and add one of 216 skills to Claude Code, with a short
 guide to what a skill is and how to use it.

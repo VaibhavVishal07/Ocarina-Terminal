@@ -39,6 +39,9 @@ import Foundation
 @MainActor
 public enum WindowShot {
 
+    /// Draws every tab as if the pointer were on it.
+    nonisolated static let isHovering = ProcessInfo.processInfo.environment["OCARINA_SHOT_STATE"] == "hover"
+
     /// This launch is for a picture, so it must not come to the front.
     public static var isArmed: Bool {
         ProcessInfo.processInfo.environment["OCARINA_SHOT"] != nil

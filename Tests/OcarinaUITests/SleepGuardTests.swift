@@ -26,11 +26,18 @@ private final class FakeAssertion: DisplaySleepAssertion {
 @Suite("Keeping the Mac awake")
 @MainActor
 struct SleepGuardTests {
+    private let defaults = UserDefaults(suiteName: "ocarina-awake-\(UUID().uuidString)")!
+
+    @Test("Switched off, it is still off next time")
+    func remembersOff() {
+        SleepGuard(assertion: FakeAssertion(), defaults: defaults).isEnabled = false
+        #expect(!SleepGuard(assertion: FakeAssertion(), defaults: defaults).isEnabled)
+    }
 
     @Test("Ocarina holds the Mac awake from the moment it starts")
     func onByDefault() {
         let fake = FakeAssertion()
-        let guardian = SleepGuard(assertion: fake, reason: "Ocarina is open")
+        let guardian = SleepGuard(assertion: fake, reason: "Ocarina is open", defaults: defaults)
 
         #expect(guardian.isEnabled)
         #expect(!guardian.isHolding)   // nothing taken until start()
@@ -44,7 +51,7 @@ struct SleepGuardTests {
     @Test("Starting twice does not stack a second assertion")
     func startIsIdempotent() {
         let fake = FakeAssertion()
-        let guardian = SleepGuard(assertion: fake)
+        let guardian = SleepGuard(assertion: fake, defaults: defaults)
 
         guardian.start()
         guardian.start()
@@ -58,7 +65,7 @@ struct SleepGuardTests {
     @Test("Switching it off gives the assertion straight back")
     func disablingReleases() {
         let fake = FakeAssertion()
-        let guardian = SleepGuard(assertion: fake)
+        let guardian = SleepGuard(assertion: fake, defaults: defaults)
         guardian.start()
 
         guardian.isEnabled = false
@@ -70,7 +77,7 @@ struct SleepGuardTests {
     @Test("Switching it back on takes a fresh assertion")
     func reEnablingTakesAnother() {
         let fake = FakeAssertion()
-        let guardian = SleepGuard(assertion: fake)
+        let guardian = SleepGuard(assertion: fake, defaults: defaults)
         guardian.start()
         guardian.isEnabled = false
 
@@ -83,7 +90,7 @@ struct SleepGuardTests {
     @Test("Starting while switched off takes nothing")
     func startRespectsDisabled() {
         let fake = FakeAssertion()
-        let guardian = SleepGuard(assertion: fake, isEnabled: false)
+        let guardian = SleepGuard(assertion: fake, isEnabled: false, defaults: defaults)
 
         guardian.start()
 
@@ -95,7 +102,7 @@ struct SleepGuardTests {
     func refusedAssertion() {
         let fake = FakeAssertion()
         fake.isRefusing = true
-        let guardian = SleepGuard(assertion: fake)
+        let guardian = SleepGuard(assertion: fake, defaults: defaults)
 
         guardian.start()
 
@@ -107,7 +114,7 @@ struct SleepGuardTests {
     @Test("Releasing twice is harmless")
     func stopIsIdempotent() {
         let fake = FakeAssertion()
-        let guardian = SleepGuard(assertion: fake)
+        let guardian = SleepGuard(assertion: fake, defaults: defaults)
         guardian.start()
 
         guardian.stop()
@@ -119,7 +126,7 @@ struct SleepGuardTests {
     @Test("The real assertion reaches power management, and is named")
     func liveAssertionIsVisibleToPmset() throws {
         let reason = "Ocarina test \(UUID().uuidString)"
-        let guardian = SleepGuard(assertion: IOKitDisplaySleepAssertion(), reason: reason)
+        let guardian = SleepGuard(assertion: IOKitDisplaySleepAssertion(), reason: reason, defaults: defaults)
 
         guardian.start()
         try #require(guardian.isHolding)

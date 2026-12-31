@@ -1,46 +1,37 @@
 import SwiftUI
 
-/// The strip under the terminal you speak into.
+/// What is being heard, over the foot of the terminal. Only there while
+/// somebody is speaking, or when it could not hear them.
 struct VoiceBar: View {
     @Environment(\.theme) private var theme
     let model: OcarinaModel
     private var voice: VoiceInput { model.voice }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button { voice.phase == .listening ? model.sendVoice() : model.startVoice() } label: {
-                Image(systemName: voice.phase == .listening ? "arrow.up" : "mic.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(voice.phase == .listening ? .white : theme.chrome.textPrimary.color)
-                    .frame(width: 30, height: 30)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .glass(cornerRadius: 15, tint: voice.phase == .listening ? theme.chrome.accent.color : nil, isInteractive: true)
-            .disabled(voice.phase == .finishing)
-            .help(voice.phase == .listening ? "Send" : "Speak")
-
+        HStack(spacing: 10) {
             switch voice.phase {
+            case .idle:
+                EmptyView()
             case .listening:
                 Meter(level: voice.level)
                 said(voice.words.isEmpty ? "Listening…" : voice.words, isPlaceholder: voice.words.isEmpty)
-                hint(model.isAgentSelected ? "Return to send" : "Return to type it")
-                hint("Esc to cancel")
+                IconButton(symbol: "xmark", help: "Cancel (Esc)") { voice.cancel() }
+                IconButton(symbol: "arrow.up", help: model.isAgentSelected ? "Send (Return)" : "Type it (Return)") {
+                    model.sendVoice()
+                }
             case .finishing:
                 ProgressView().controlSize(.small)
                 said(voice.words, isPlaceholder: true)
             case let .problem(message):
-                said(message, isPlaceholder: true)
-            case .idle:
-                said("Speak instead of typing", isPlaceholder: true)
-                hint("⇧⌘Space")
+                said(message, isPlaceholder: false)
+                IconButton(symbol: "xmark", help: "Close") { voice.cancel() }
             }
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 14)
-        .frame(height: 44)
-        .frame(maxWidth: .infinity)
-        .glassPanel(theme, opacity: GlassEdge.notesTint)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .frame(height: 36)
+        .frame(maxWidth: 520)
+        .glass(cornerRadius: 18, tint: theme.chrome.bed.color.opacity(0.8))
     }
 
     private func said(_ text: String, isPlaceholder: Bool) -> some View {
@@ -51,10 +42,6 @@ struct VoiceBar: View {
             // The newest words are the ones to watch.
             .truncationMode(.head)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(text).font(theme.uiFont(10.5)).foregroundStyle(theme.chrome.textTertiary.color).fixedSize()
     }
 
     /// The microphone hearing you, which is the first thing to doubt.

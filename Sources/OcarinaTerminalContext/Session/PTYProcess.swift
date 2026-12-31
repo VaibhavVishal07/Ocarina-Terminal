@@ -75,6 +75,7 @@ public final class PTYProcess: @unchecked Sendable {
         let cExecutable = strdup(executable)
         var cArguments = ([executable] + arguments).map { strdup($0) } + [nil]
         var cEnvironment = resolved.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        let openLimit = min(getdtablesize(), 10240)
         let cDirectory = workingDirectory.map { strdup($0.path) }
         defer {
             free(cExecutable)
@@ -89,6 +90,9 @@ public final class PTYProcess: @unchecked Sendable {
             throw Failure.couldNotOpenPTY(errno: errno)
         }
         if childPID == 0 {
+            // Whatever the app had open at that instant came along. A pipe held
+            // by a shell never ends, and whoever is reading it waits forever.
+            for descriptor in Int32(3)..<openLimit { close(descriptor) }
             if let cDirectory { _ = chdir(cDirectory) }
             _ = execve(cExecutable, &cArguments, &cEnvironment)
             _exit(127)

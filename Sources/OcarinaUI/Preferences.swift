@@ -18,10 +18,6 @@ public final class Preferences {
     public var showsNotes: Bool {
         didSet { defaults.set(showsNotes, forKey: Key.notes) }
     }
-    /// The strip under the terminal for speaking instead of typing.
-    public var showsVoice: Bool {
-        didSet { defaults.set(showsVoice, forKey: Key.voice) }
-    }
     /// On, launch opens the tabs you quit with. Off, it opens a fresh one.
     /// Pinned tabs come back either way.
     public var restoresSession: Bool {
@@ -32,7 +28,6 @@ public final class Preferences {
         static let placement = "ocarina.tabs.placement"
         static let tabs = "ocarina.tabs.visible"
         static let notes = "ocarina.notes.visible"
-        static let voice = "ocarina.voice.visible"
         static let restore = "ocarina.session.restore"
     }
 
@@ -44,7 +39,6 @@ public final class Preferences {
             .flatMap(TabPlacement.init(rawValue:)) ?? .left
         showsTabs = defaults.object(forKey: Key.tabs) as? Bool ?? true
         showsNotes = defaults.object(forKey: Key.notes) as? Bool ?? true
-        showsVoice = defaults.object(forKey: Key.voice) as? Bool ?? true
         restoresSession = defaults.object(forKey: Key.restore) as? Bool ?? true
     }
 }

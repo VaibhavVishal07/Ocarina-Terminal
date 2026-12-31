@@ -724,8 +724,6 @@ public final class OcarinaModel {
     public func startVoice() {
         guard let tab = selectedTab, let session = selectedSession, !voice.isBusy else { return }
         voiceTarget = (tab.id, isAgentSelected)
-        // Asked for from the menu or the keyboard, it has to be seen to work.
-        preferences.showsVoice = true
         listenForVoiceKeys()
         let context = Self.spokenNames(tabs: tabs, folder: session.currentDirectory)
         Task { await voice.start(context: context) }

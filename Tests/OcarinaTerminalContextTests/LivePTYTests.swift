@@ -206,4 +206,17 @@ struct TabNamingServiceTests {
         // The coordinator keeps what it knew; the service simply stops asking.
         #expect(await service.context(for: monitor.tabID)?.displayTitle == "Zsh")
     }
+
+    @Test("A new terminal does not hold on to the app's open pipes")
+    func inheritsNothing() throws {
+        var ends: [Int32] = [0, 0]
+        #expect(pipe(&ends) == 0)
+        let pty = try PTYProcess(executable: "/bin/sleep", arguments: ["5"], onOutput: { _ in })
+        defer { pty.terminate(); close(ends[0]) }
+        close(ends[1])
+        // Readable at once with nothing in it: the other end has really gone.
+        var waiting = pollfd(fd: ends[0], events: Int16(POLLIN), revents: 0)
+        #expect(poll(&waiting, 1, 2000) == 1)
+        #expect(waiting.revents & Int16(POLLHUP) != 0)
+    }
 }

@@ -37,6 +37,24 @@ struct TabStripView: View {
         .overlay(alignment: .topLeading) { carried }
     }
 
+    // MARK: - Staying awake
+
+    private static let awakeHelp = "This Mac doesn’t sleep while Ocarina is open."
+    private static let lidHelp = """
+        Agents keep working with the lid shut. The Mac can get warm, so don’t put it in a bag. \
+        On battery it sleeps as usual at \(SleepGuard.lowBattery)%.
+        """
+
+    private var awake: SleepGuard { model.sleepGuard }
+
+    /// Reads off when the Mac is not being kept awake at all.
+    private var lid: Binding<Bool> {
+        Binding { awake.isEnabled && awake.coversClosedLid } set: { isOn in
+            if isOn { awake.isEnabled = true }
+            awake.coversClosedLid = isOn
+        }
+    }
+
     // MARK: - Down the side
 
     private var column: some View {
@@ -64,6 +82,8 @@ struct TabStripView: View {
             .scrollIndicators(.never)
 
             VStack(spacing: 1) {
+                SwitchRow(symbol: "cup.and.saucer", title: "Always Awake", help: Self.awakeHelp, isOn: Binding { awake.isEnabled } set: { awake.isEnabled = $0 })
+                SwitchRow(symbol: "laptopcomputer", title: "Awake, Lid Shut", help: Self.lidHelp, isOn: lid)
                 ActionRow(
                     symbol: "square.stack", title: "Skills",
                     trailing: model.skills.total > 0 ? "\(model.skills.total)" : ""
@@ -87,7 +107,9 @@ struct TabStripView: View {
             ) {
                 ForEach(Array(pinned.enumerated()), id: \.element.id) { index, tab in
                     PinnedTile(
-                        tab: tab, isSelected: tab.id == model.selectedTabID, showsLabel: true
+                        tab: tab, isSelected: tab.id == model.selectedTabID, showsLabel: true,
+                        unpin: { model.setPinned(false, for: tab.id) },
+                        close: { model.closeTab(tab.id) }
                     )
                     .overlay(alignment: .leading) { tileMarker(before: tab, at: index) }
                     .modifier(handling(tab))
@@ -116,6 +138,7 @@ struct TabStripView: View {
             isRenaming: renaming == tab.id, isCompact: axis == .across,
             rename: { model.rename(tab.id, to: $0) },
             endRename: { renaming = nil },
+            pin: { model.setPinned(true, for: tab.id) },
             close: { model.closeTab(tab.id) }
         )
         .modifier(handling(tab))
@@ -128,7 +151,9 @@ struct TabStripView: View {
             HStack(spacing: 4) {
                 ForEach(Array(pinned.enumerated()), id: \.element.id) { index, tab in
                     PinnedTile(
-                        tab: tab, isSelected: tab.id == model.selectedTabID, showsLabel: false
+                        tab: tab, isSelected: tab.id == model.selectedTabID, showsLabel: false,
+                        unpin: { model.setPinned(false, for: tab.id) },
+                        close: { model.closeTab(tab.id) }
                     )
                     .overlay(alignment: .leading) { tileMarker(before: tab, at: index) }
                     .modifier(handling(tab))
@@ -159,6 +184,12 @@ struct TabStripView: View {
                 }
             }
             .scrollIndicators(.never)
+            IconButton(
+                symbol: "cup.and.saucer", help: "Always Awake", isOn: awake.isEnabled
+            ) { awake.isEnabled.toggle() }
+            IconButton(
+                symbol: "laptopcomputer", help: "Awake, Lid Shut", isOn: lid.wrappedValue
+            ) { lid.wrappedValue.toggle() }
             IconButton(symbol: "square.stack", help: "Skills") { model.isSkillsVisible = true }
             IconButton(symbol: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
         }
@@ -337,7 +368,9 @@ private struct PinnedTile: View {
     let isSelected: Bool
     /// Down the side there is room for a word. Across the top there is not.
     let showsLabel: Bool
-    @State private var isHovered = false
+    let unpin: () -> Void
+    let close: () -> Void
+    @State private var isHovered = WindowShot.isHovering
 
     var body: some View {
         VStack(spacing: 4) {
@@ -363,8 +396,15 @@ private struct PinnedTile: View {
             tint: theme.chrome.rowSelected.color.opacity(isSelected ? 0.30 : isHovered ? 0.16 : 0.09)
         )
         .overlay(alignment: .topTrailing) {
-            if tab.displayActivity != .idle {
+            if isHovered, showsLabel {
+                TabButton(symbol: "xmark", help: "Close Tab", size: 18, action: close).padding(3)
+            } else if tab.displayActivity != .idle {
                 StatusDot(activity: tab.displayActivity).padding(showsLabel ? 4 : 1)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if isHovered, showsLabel {
+                TabButton(symbol: "pin.slash.fill", help: "Unpin Tab", size: 18, action: unpin).padding(3)
             }
         }
         .onHover { isHovered = $0 }
@@ -381,8 +421,9 @@ private struct TabRow: View {
     let isCompact: Bool
     let rename: (String) -> Void
     let endRename: () -> Void
+    let pin: () -> Void
     let close: () -> Void
-    @State private var isHovered = false
+    @State private var isHovered = WindowShot.isHovering
 
     var body: some View {
         HStack(spacing: 8) {
@@ -409,15 +450,10 @@ private struct TabRow: View {
 
                 if isHovered || tab.displayActivity != .idle {
                     if isHovered {
-                        Button(action: close) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(theme.chrome.textSecondary.color)
-                                .frame(width: 16, height: 16)
-                                .contentShape(.rect)
+                        HStack(spacing: 4) {
+                            TabButton(symbol: "pin.fill", help: "Pin Tab (⌘D)", action: pin)
+                            TabButton(symbol: "xmark", help: "Close Tab (⌘W)", action: close)
                         }
-                        .buttonStyle(.plain)
-                        .help("Close Tab")
                         .accessibilityLabel("Close Tab")
                     } else {
                         StatusDot(activity: tab.displayActivity).frame(width: 16, height: 16)
@@ -507,22 +543,51 @@ private struct ActionRow: View {
     }
 }
 
-struct IconButton: View {
+/// An action's row, with a switch at the end of it.
+private struct SwitchRow: View {
+    @Environment(\.theme) private var theme
+    let symbol: String
+    let title: String
+    let help: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 12)).frame(width: 16)
+            Text(title).font(theme.uiFont(12))
+            Spacer(minLength: 4)
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                .tint(theme.chrome.accent.color)
+        }
+        .foregroundStyle(theme.chrome.textSecondary.color)
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .contentShape(.rect)
+        .onTapGesture { isOn.toggle() }
+        .help(help)
+    }
+}
+
+/// Pin and close, on a tab. They carry their own backing, so they read as
+/// buttons before the pointer reaches them.
+private struct TabButton: View {
     @Environment(\.theme) private var theme
     let symbol: String
     let help: String
+    var size: CGFloat = 22
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13))
-                .foregroundStyle(theme.chrome.textSecondary.color)
-                .frame(width: 28, height: 26)
+                .font(.system(size: size / 2, weight: .bold))
+                .foregroundStyle(theme.chrome.textPrimary.color)
+                .frame(width: size, height: size)
                 .background {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(theme.chrome.rowHover.color.opacity(isHovered ? 0.08 : 0))
+                    RoundedRectangle(cornerRadius: size * 0.3)
+                        .fill(theme.chrome.rowHover.color.opacity(isHovered ? 0.34 : 0.16))
                 }
                 .contentShape(.rect)
         }
@@ -530,5 +595,34 @@ struct IconButton: View {
         .onHover { isHovered = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+struct IconButton: View {
+    @Environment(\.theme) private var theme
+    let symbol: String
+    let help: String
+    /// For the ones that stay on.
+    var isOn = false
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(theme.chrome.textPrimary.color.opacity(isHovered || isOn ? 1 : 0.8))
+                .frame(width: 28, height: 26)
+                .background {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(theme.chrome.rowHover.color.opacity(isHovered ? 0.18 : isOn ? 0.14 : 0))
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

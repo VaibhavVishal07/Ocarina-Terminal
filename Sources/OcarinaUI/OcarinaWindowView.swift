@@ -31,9 +31,12 @@ public struct OcarinaWindowView: View {
                 if showsTabs, model.preferences.tabPlacement == .left {
                     TabStripView(model: model, axis: .down).zIndex(1)
                 }
-                VStack(spacing: GlassEdge.gap) {
-                    terminal
-                    if model.preferences.showsVoice, model.selectedSession != nil { VoiceBar(model: model) }
+                // Over the terminal, not under it: the terminal keeps its
+                // full height, and nothing in it is redrawn to make room.
+                terminal.overlay(alignment: .bottom) {
+                    if model.voice.phase != .idle, model.selectedSession != nil {
+                        VoiceBar(model: model).padding(10)
+                    }
                 }
                 if let chat = model.selectedChat, model.preferences.showsNotes {
                     VStack(spacing: 0) {
@@ -52,7 +55,6 @@ public struct OcarinaWindowView: View {
         // resize is a SIGWINCH the shell repaints through. So nothing slides.
         .transaction(value: model.preferences.showsTabs) { $0.animation = nil }
         .transaction(value: model.preferences.showsNotes) { $0.animation = nil }
-        .transaction(value: model.preferences.showsVoice) { $0.animation = nil }
         // Keeps the type readable over whatever the glass is in front of.
         .background(theme.chrome.bed.color.opacity(GlassEdge.windowTint).ignoresSafeArea())
         .overlay {
