@@ -24,7 +24,7 @@ struct PasteReviewView: View {
             .frame(maxHeight: 130)
             .background {
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(theme.terminal.background.color)
+                    .fill(theme.chrome.bed.color)
                     .overlay {
                         RoundedRectangle(cornerRadius: 7)
                             .stroke(theme.chrome.border.color.opacity(0.14), lineWidth: 1)

@@ -26,17 +26,7 @@ public final class MainMenuController: NSObject {
         menu.addItem(submenu(named: app, items: [
             item("About \(app)", #selector(showAbout)),
             .separator(),
-            // It was a row in the sidebar, under Theme, on the reasoning that
-            // the people this app is for are the ones least likely to go
-            // looking for where to complain. That reasoning still holds and
-            // this is still a visible place: the app menu is the first menu in
-            // the bar, it is there before a tab is open, and it is where every
-            // Mac app has kept this for twenty years — so it is the one place
-            // somebody looks *without* being taught.
-            //
-            // What the move buys is the sidebar's lower card, which was five
-            // rows of two different kinds. Four rows split cleanly into a card
-            // of switches and a card of doors; five did not.
+            item("Settings\u{2026}", #selector(showSettings), ","),
             item("Share Feedback\u{2026}", #selector(showFeedback)),
             .separator(),
             chainItem("Hide \(app)", #selector(NSApplication.hide(_:)), "h"),
@@ -47,17 +37,9 @@ public final class MainMenuController: NSObject {
         menu.addItem(submenu(named: "File", items: [
             item("New Tab", #selector(newTab), "t"),
             item("Close Tab", #selector(closeTab), "w"),
+            item("Pin Tab", #selector(togglePin), "d"),
             .separator(),
-            // ⇧⌘K, because ⌘K belongs to Clear.
-            //
-            // Every Mac terminal since Terminal.app has cleared on ⌘K, and a
-            // person arriving here presses it expecting an empty window. It
-            // opened a drawer of agent installers instead — which is the exact
-            // failure of inventing a shortcut where a convention already
-            // exists. Quick Actions loses nothing by moving: it is a thing you
-            // reach for once a machine, and it is still on the landing screen.
-            item("Quick Actions…", #selector(toggleQuickActions), "k",
-                 modifiers: [.command, .shift])
+            item("Reopen Last Session", #selector(reopenLastSession))
         ]))
 
         // A terminal without ⌘C / ⌘V is not a terminal. These go to whatever
@@ -68,26 +50,33 @@ public final class MainMenuController: NSObject {
             // Targeted, not chained: the point is to look at the text before
             // SwiftTerm ever sees it.
             item("Paste", #selector(pasteWithReview), "v"),
-            chainItem("Select All", #selector(NSText.selectAll(_:)), "a")
+            chainItem("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            item("Speak", #selector(speak), " ", modifiers: [.command, .shift]),
+            item("Save Selection to Notes", #selector(saveSelection), "s",
+                 modifiers: [.command, .shift])
         ]))
 
         // Moving between sessions lives here rather than in a Window menu of
         // its own. Terminal.app and Safari keep tab navigation under Window —
         // but they also keep Minimize and Zoom there, and a Window menu
-        // holding nothing but "Next Session" is more surprising than no Window
+        // holding nothing but "Next Tab" is more surprising than no Window
         // menu at all.
         menu.addItem(submenu(named: "View", items: [
-            item("Command Palette…", #selector(toggleCommandPalette), "p",
-                 modifiers: [.command, .shift]),
+            item("Hide Tabs", #selector(toggleTabs), "s", modifiers: [.command, .control]),
+            item("Hide Notes", #selector(toggleNotes), "0", modifiers: [.command, .option]),
+            .separator(),
+            item("Tabs on the Left", #selector(tabsLeft)),
+            item("Tabs Across the Top", #selector(tabsTop)),
             .separator(),
             // ⇧⌘] and ⇧⌘[ — what Terminal.app, Safari and Chrome all use to
             // walk a row of tabs. They step through the column's own order,
             // not the order sessions were last used: a shortcut that moved you
             // through an order with no representation on screen is one you
             // cannot predict. See `OcarinaModel.selectNextTab`.
-            item("Next Session", #selector(nextSession), "]",
+            item("Next Tab", #selector(nextSession), "]",
                  modifiers: [.command, .shift]),
-            item("Previous Session", #selector(previousSession), "[",
+            item("Previous Tab", #selector(previousSession), "[",
                  modifiers: [.command, .shift]),
             // Nine of them, in a submenu rather than nine rows in View. The
             // key equivalents work the same either way, and this is a list
@@ -96,9 +85,8 @@ public final class MainMenuController: NSObject {
             .separator(),
             item("Clear Terminal", #selector(clearTerminal), "k"),
             .separator(),
-            item("Theme\u{2026}", #selector(showThemePicker)),
-            .separator(),
-            item("Keep This Mac Awake", #selector(toggleSleepGuard))
+            item("Keep This Mac Awake", #selector(toggleSleepGuard)),
+            item("Stay Awake with the Lid Closed", #selector(toggleLid))
         ]))
     }
 
@@ -109,10 +97,10 @@ public final class MainMenuController: NSObject {
     /// somebody who has learned that ⌘3 is the third tab should not find that
     /// the rule stops holding at nine.
     private func goToSubmenu() -> NSMenuItem {
-        let holder = NSMenuItem(title: "Go to Session", action: nil, keyEquivalent: "")
-        let sub = NSMenu(title: "Go to Session")
+        let holder = NSMenuItem(title: "Go to Tab", action: nil, keyEquivalent: "")
+        let sub = NSMenu(title: "Go to Tab")
         for position in 1...9 {
-            let row = item("Session \(position)", #selector(goToSession(_:)), "\(position)")
+            let row = item("Tab \(position)", #selector(goToSession(_:)), "\(position)")
             row.tag = position
             sub.addItem(row)
         }
@@ -160,14 +148,14 @@ public final class MainMenuController: NSObject {
 
 
     @objc private func closeTab() {
-        guard let id = model.selectedTabID else { return }
-        model.closeTab(id)
+        // ⌘W reaches here whichever window is in front.
+        if let window = NSApp.keyWindow, window.identifier != OcarinaWindowView.windowIdentifier,
+           !window.isSheet {
+            return window.performClose(nil)
+        }
+        guard let tab = model.selectedTab, !tab.isPinned else { return }
+        model.closeTab(tab.id)
     }
-
-    @objc private func toggleCommandPalette() { model.isCommandPaletteVisible.toggle() }
-
-    @objc private func toggleQuickActions() { model.isQuickActionsVisible.toggle() }
-
 
     @objc private func nextSession() { model.selectNextTab() }
 
@@ -179,7 +167,34 @@ public final class MainMenuController: NSObject {
 
     @objc private func clearTerminal() { model.clearSelectedTerminal() }
 
-    @objc private func showThemePicker() { model.isThemePickerVisible = true }
+    @objc private func showSettings() { model.showSettings() }
+
+    @objc private func togglePin() {
+        guard let tab = model.selectedTab else { return }
+        model.setPinned(!tab.isPinned, for: tab.id)
+    }
+
+    @objc private func reopenLastSession() { model.reopenLastSession() }
+
+    @objc private func saveSelection() { model.saveSelectionToNotes() }
+
+    @objc private func speak() {
+        model.voice.phase == .listening ? model.sendVoice() : model.startVoice()
+    }
+
+    @objc private func toggleTabs() { model.preferences.showsTabs.toggle() }
+
+    @objc private func toggleNotes() { model.preferences.showsNotes.toggle() }
+
+    @objc private func tabsLeft() { place(.left) }
+
+    @objc private func tabsTop() { place(.top) }
+
+    /// Asking where the tabs go is asking to see them.
+    private func place(_ placement: Preferences.TabPlacement) {
+        model.preferences.tabPlacement = placement
+        model.preferences.showsTabs = true
+    }
 
     @objc private func pasteWithReview() {
         // While a tab is being renamed the focused thing is a text field, and
@@ -196,6 +211,8 @@ public final class MainMenuController: NSObject {
 
     @objc private func toggleSleepGuard() { model.sleepGuard.isEnabled.toggle() }
 
+    @objc private func toggleLid() { model.sleepGuard.coversClosedLid.toggle() }
+
     @objc private func showFeedback() { model.isFeedbackVisible = true }
 
     @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(nil) }
@@ -204,10 +221,37 @@ public final class MainMenuController: NSObject {
 extension MainMenuController: NSMenuItemValidation {
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(closeTab), #selector(clearTerminal):
+        case #selector(closeTab):
+            if let window = NSApp.keyWindow, window.identifier != OcarinaWindowView.windowIdentifier,
+               !window.isSheet { return true }
+            // A pinned tab is one you asked to keep. Its own menu closes it.
+            return model.selectedTab.map { !$0.isPinned } ?? false
+        case #selector(togglePin):
+            menuItem.title = model.selectedTab?.isPinned == true ? "Unpin Tab" : "Pin Tab"
+            return model.selectedTab != nil
+        case #selector(reopenLastSession):
+            return model.hasUnopenedSession
+        case #selector(saveSelection):
+            return model.selectedChat != nil && model.selectedSession?.selectedText != nil
+        case #selector(speak):
+            menuItem.title = model.voice.phase == .listening ? "Send What I Said" : "Speak"
+            return model.selectedSession != nil && model.voice.phase != .finishing
+        case #selector(toggleTabs):
+            menuItem.title = model.preferences.showsTabs ? "Hide Tabs" : "Show Tabs"
+            return !model.tabs.isEmpty
+        case #selector(toggleNotes):
+            menuItem.title = model.preferences.showsNotes ? "Hide Notes" : "Show Notes"
+            return model.isAgentSelected
+        case #selector(tabsLeft):
+            menuItem.state = model.preferences.tabPlacement == .left ? .on : .off
+            return true
+        case #selector(tabsTop):
+            menuItem.state = model.preferences.tabPlacement == .top ? .on : .off
+            return true
+        case #selector(clearTerminal):
             return model.selectedTabID != nil
         // Greyed rather than absent. The pair only means anything with
-        // somewhere to go, and a live "Next Session" in a window holding one
+        // somewhere to go, and a live "Next Tab" in a window holding one
         // session is a shortcut that answers by doing nothing.
         case #selector(nextSession), #selector(previousSession):
             return model.tabs.count > 1
@@ -215,6 +259,9 @@ extension MainMenuController: NSMenuItemValidation {
             return menuItem.tag <= model.tabs.count
         case #selector(toggleSleepGuard):
             menuItem.state = model.sleepGuard.isHolding ? .on : .off
+            return true
+        case #selector(toggleLid):
+            menuItem.state = model.sleepGuard.coversClosedLid && model.sleepGuard.isEnabled ? .on : .off
             return true
         default:
             return true

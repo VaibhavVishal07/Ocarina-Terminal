@@ -165,7 +165,7 @@ struct SkillIngressTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
 
@@ -200,7 +200,7 @@ struct SkillIngressTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
 

@@ -19,22 +19,11 @@ struct AgentCatalogTests {
         return base.path
     }
 
-    @Test("Every plate on the board has a recipe that can install it")
-    func platesCanDeliver() {
-        // The whole promise of the board is that pressing a plate does the
-        // thing it names. A plate whose id has no recipe behind it falls
-        // through to opening the drawer instead — which is not wrong, but it
-        // is not what the plate said, and nobody would notice until a first
-        // run on somebody else's machine.
-        let recipes = RecipeCatalog.bundled().flatMap(\.items)
-        for tool in AgentCatalog.all {
-            let recipe = recipes.first { $0.id == tool.id }
-            #expect(recipe != nil, "\(tool.id) is on the board with no recipe to install it")
-            #expect(
-                recipe?.command.isEmpty == false,
-                "\(tool.id) has a recipe with nothing to run"
-            )
-        }
+
+    @Test("Every tool can install itself")
+    func installs() {
+        #expect(AgentCatalog.all.allSatisfy { !$0.install.isEmpty })
+        #expect(AgentCatalog.claude.executable == "claude")
     }
 
     @Test("Nothing on the PATH means nothing on the board is lit")

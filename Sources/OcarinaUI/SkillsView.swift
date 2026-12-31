@@ -1,27 +1,10 @@
 import SwiftUI
 
-/// The skills browser: a question, a field, and what the answer turned up.
+/// The skills browser: a search field, and what the search turned up.
 ///
-/// It was three tabs, nine category pills, a search box and a grid of cards —
-/// four ways of narrowing two hundred and sixteen things, offered to somebody
-/// who has one: they know roughly what they want and they cannot name the
-/// folder. Every one of those four was a different idiom, and the modal
-/// reshuffled itself whenever you moved between them.
-///
-/// So it asks. One line, one field, and nothing else until you have typed
-/// something — the panel is 300pt tall at rest and grows to its full height
-/// when there is a list to hold, because a modal that opens at 640pt with one
-/// field in it is mostly empty room saying "there is more here" about nothing.
-///
-/// What the tabs were carrying had to go somewhere. **Installed** is a question
-/// with no query — you go there to see what you have, which no typed phrase can
-/// match — so it is a line in the footer that swaps the list for your shelf.
-/// **Browsing** was the starting shelf, and it is now four example sentences
-/// under the field: they are the whole merchandising surface of this screen, and
-/// they are written in the register the field expects, which is the only way an
-/// empty box teaches you that "make my UI look less generic" is a thing you may
-/// type. One of them is design, because the house order is. See
-/// `Skill.Category.ordered`.
+/// Empty, it offers a few example searches written the way you would say them.
+/// "Installed" is a list with no query, so it is reached from the footer. "How
+/// skills work" is the guide, from the header.
 struct SkillsView: View {
     @Environment(\.theme) private var theme
 
@@ -40,21 +23,14 @@ struct SkillsView: View {
     @State private var skills: [Skill] = SkillCatalog.load()
     @State private var query = ""
     @State private var showingShelf = false
+    @State var showingGuide = false
     @State private var hovered: String?
     @FocusState private var isFocused: Bool
 
     private static let width: CGFloat = 620
-    /// The question, the field and the four sentences, with room under the last
-    /// of them.
-    ///
-    /// Measured against what is in it — 24 above the title, 26 of title, 18, a
-    /// 50pt field, 22, and 116pt of example block — which comes to 296 with the
-    /// footer. At 306 that left ten points between the last sentence's
-    /// underline and the footer's rule, and two things a hairline apart read as
-    /// one thing that has gone wrong.
-    private static let askingHeight: CGFloat = 336
-    private static let listHeight: CGFloat = 640
-    private static let gutter: CGFloat = 26
+    private static let askingHeight: CGFloat = 310
+    private static let listHeight: CGFloat = 560
+    private static let gutter: CGFloat = 24
 
     /// The sentences under the field.
     ///
@@ -69,7 +45,7 @@ struct SkillsView: View {
     ]
 
     private var asked: String { query.trimmingCharacters(in: .whitespaces) }
-    private var isAsking: Bool { asked.isEmpty && !showingShelf }
+    private var isAsking: Bool { asked.isEmpty && !showingShelf && !showingGuide }
 
     private var matches: [SkillCatalog.Match] {
         if showingShelf {
@@ -83,29 +59,22 @@ struct SkillsView: View {
     var body: some View {
         VStack(spacing: 0) {
             head
-            if !isAsking {
+            if showingGuide {
+                SkillsGuideView(home: home) { name in
+                    showingGuide = false
+                    query = name
+                }
+            } else if !isAsking {
                 list
             } else {
-                // The floor has to be pushed to the floor. A `VStack` inside a
-                // fixed `.frame(height:)` centres what it holds when there is
-                // slack, so without this the question and the footer floated as
-                // one block in the middle of the panel — the footer a third of
-                // the way up, with the panel's own ground under it. `list`
-                // carries `maxHeight: .infinity` and does this itself.
                 Spacer(minLength: 0)
             }
             footer
         }
         .frame(width: Self.width, height: isAsking ? Self.askingHeight : Self.listHeight)
-        .background { OcarinaWindowView.panelSurface(theme, at: .top) }
-        .clipShape(OcarinaWindowView.PanelStyle.shape)
-        .overlay {
-            OcarinaWindowView.PanelStyle.shape
-                .stroke(theme.chrome.border.color.opacity(0.22), lineWidth: 1)
-        }
-        // The one piece of motion in the panel, and it is the panel itself.
-        // Nothing inside slides; the box finds the height its contents need.
-        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: isAsking)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        // Tinted, because there is a terminal full of text behind it.
+        .glass(cornerRadius: 18, tint: theme.chrome.panelTop.color.opacity(0.72))
         .onAppear {
             shelf.refresh()
             isFocused = true
@@ -123,11 +92,17 @@ struct SkillsView: View {
     private var head: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                Text(showingShelf ? "What you have" : "What are you looking for?")
-                    .font(theme.uiFont(21, weight: .medium))
+                Text(showingGuide ? "How skills work" : showingShelf ? "Installed skills" : "Skills")
+                    .font(theme.uiFont(15, weight: .semibold))
                     .foregroundStyle(theme.chrome.textPrimary.color)
-                    .contentTransition(.opacity)
                 Spacer(minLength: 12)
+                Button(showingGuide ? "Back to Skills" : "How Skills Work") {
+                    showingGuide.toggle()
+                    showingShelf = false
+                }
+                .buttonStyle(.link)
+                .font(theme.uiFont(11.5))
+                .padding(.top, 2)
                 Button(action: close) {
                     Image(systemName: "xmark")
                         .font(theme.uiFont(11, weight: .semibold))
@@ -138,9 +113,9 @@ struct SkillsView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
             }
-            .padding(.bottom, 18)
+            .padding(.bottom, 14)
 
-            field
+            if !showingGuide { field }
 
             if isAsking {
                 examples
@@ -149,25 +124,20 @@ struct SkillsView: View {
             }
         }
         .padding(.horizontal, Self.gutter)
-        .padding(.top, 24)
-        .padding(.bottom, isAsking ? 0 : 20)
+        .padding(.top, 18)
+        .padding(.bottom, isAsking || showingGuide ? 0 : 16)
     }
 
-    /// Big, because it is the only thing here.
-    ///
-    /// 17pt against the 12.5 the old search box used — the field is not a
-    /// filter on a page any more, it is the page, and a control that is the
-    /// whole interface should be the size of the question it is answering.
     var field: some View {
         HStack(spacing: 12) {
             TextField(
                 "",
                 text: $query,
-                prompt: Text("a code reviewer, PDFs, nicer UI…")
+                prompt: Text("Describe what you need help with")
                     .foregroundStyle(theme.chrome.textTertiary.color)
             )
             .textFieldStyle(.plain)
-            .font(theme.uiFont(17))
+            .font(theme.uiFont(13))
             .foregroundStyle(theme.chrome.textPrimary.color)
             .focused($isFocused)
 
@@ -194,13 +164,13 @@ struct SkillsView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 50)
+        .padding(.horizontal, 10)
+        .frame(height: 34)
         .background {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 7)
                 .fill(theme.chrome.rowHover.color.opacity(0.07))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7)
                         .stroke(
                             isFocused
                                 ? theme.chrome.accent.color.opacity(0.5)
@@ -214,10 +184,9 @@ struct SkillsView: View {
 
     var examples: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("OR TRY")
-                .font(theme.uiFont(9.5, weight: .semibold))
-                .tracking(1.4)
-                .foregroundStyle(theme.chrome.textTertiary.color.opacity(0.75))
+            Text("Try searching for")
+                .font(theme.uiFont(11))
+                .foregroundStyle(theme.chrome.textTertiary.color)
             ForEach(Self.examples, id: \.self) { line in
                 Button {
                     query = line
@@ -230,9 +199,6 @@ struct SkillsView: View {
                                 ? theme.chrome.textPrimary.color
                                 : theme.chrome.textSecondary.color
                         )
-                        .underline(true, color: theme.chrome.border.color.opacity(
-                            hovered == line ? 0.5 : 0.22
-                        ))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -303,7 +269,7 @@ struct SkillsView: View {
                     // In the terminal's own face, because it is a folder name
                     // and the agent will call it exactly this.
                     Text(skill.name)
-                        .font(.custom(BundledFonts.mono, fixedSize: 15).weight(.medium))
+                        .font(.custom(BundledFonts.mono, fixedSize: 13).weight(.medium))
                         .foregroundStyle(theme.chrome.textPrimary.color)
                     Text(skill.author)
                         .font(theme.uiFont(11.5))
@@ -403,16 +369,9 @@ struct SkillsView: View {
     }
 
     private func chip(_ label: String) -> some View {
-        Text(label.uppercased())
-            .font(theme.uiFont(8.5, weight: .semibold))
-            .tracking(0.9)
+        Text(label)
+            .font(theme.uiFont(10.5))
             .foregroundStyle(theme.chrome.textTertiary.color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .overlay {
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .stroke(theme.chrome.border.color.opacity(0.22), lineWidth: 1)
-            }
     }
 
     /// The one screen a single field must get right, because it has no grid to
@@ -431,30 +390,15 @@ struct SkillsView: View {
 
             if !showingShelf {
                 if !nearest.isEmpty {
-                    Text("The nearest are \(nearest.joined(separator: " and ")) — neither of them quite it.")
+                    Text("The nearest are \(nearest.joined(separator: " and ")).")
                         .font(theme.uiFont(12))
                         .foregroundStyle(theme.chrome.textTertiary.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Button {
+                Button("Ask the Agent in This Tab") {
                     askAgent("Which skill should I install for this, and why: \(asked)")
                     close()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Ask the agent in this tab")
-                        Image(systemName: "arrow.right")
-                            .font(theme.uiFont(10, weight: .semibold))
-                    }
-                    .font(theme.uiFont(12, weight: .medium))
-                    .foregroundStyle(theme.chrome.textPrimary.color)
-                    .padding(.horizontal, 14)
-                    .frame(height: 30)
-                    .background {
-                        Capsule().stroke(theme.chrome.accent.color.opacity(0.45), lineWidth: 1)
-                    }
-                    .contentShape(.capsule)
                 }
-                .buttonStyle(.plain)
                 .padding(.top, 4)
             }
         }
@@ -488,24 +432,21 @@ struct SkillsView: View {
     var footer: some View {
         VStack(spacing: 0) {
             Rectangle().fill(theme.chrome.border.color.opacity(0.11)).frame(height: 1)
-            HStack(spacing: 8) {
+            HStack(spacing: 14) {
                 if shelf.total > 0 {
                     Button {
                         showingShelf.toggle()
+                        showingGuide = false
                         if showingShelf { query = "" } else { isFocused = true }
                     } label: {
                         Text(showingShelf
                              ? "Back to searching"
-                             : "\(shelf.total) installed · show them")
+                             : "Show \(shelf.total) installed")
                             .font(theme.uiFont(10.5, weight: .medium))
                             .foregroundStyle(theme.chrome.textSecondary.color)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-
-                    Text("·")
-                        .font(theme.uiFont(10.5))
-                        .foregroundStyle(theme.chrome.border.color.opacity(0.6))
                 }
 
                 if let home {
@@ -517,7 +458,7 @@ struct SkillsView: View {
                     // Not a warning and not a disabled state. It is a fact
                     // about what will happen, and the thing it describes is
                     // fine.
-                    Text("No agent is running. Anything you add waits, and goes in when one starts.")
+                    Text("No agent is running. Skills you add install when one starts.")
                         .font(theme.uiFont(10.5))
                         .foregroundStyle(theme.chrome.textTertiary.color)
                         .lineLimit(1)
@@ -558,10 +499,6 @@ struct SkillsView: View {
             }
         } else {
             action("Add", asked: true) {
-                // The same stroke the sidebar's switches play. Adding a skill
-                // is the one thing on this screen that changes what is on
-                // disk, and it is the only press here worth feeling.
-                TactileClick.shared.play(.down)
                 shelf.add(skill, into: home)
             }
         }
@@ -576,13 +513,8 @@ struct SkillsView: View {
                 .padding(.horizontal, asked ? 12 : 2)
                 .frame(height: 24)
                 .background {
-                    // A hairline, not a fill. The accent capsule this replaced
-                    // put the loudest colour in the theme on the least
-                    // consequential control on the screen, two hundred times.
-                    Capsule().stroke(
-                        theme.chrome.border.color.opacity(asked ? 0.35 : 0),
-                        lineWidth: 1
-                    )
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(theme.chrome.rowHover.color.opacity(asked ? 0.10 : 0))
                 }
                 .contentShape(.rect)
         }

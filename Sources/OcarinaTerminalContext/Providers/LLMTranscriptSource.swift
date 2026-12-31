@@ -10,9 +10,13 @@ public struct TranscriptQuery: Sendable, Equatable {
     /// When the agent process in this terminal started.
     public var sessionStartedAt: Date?
 
-    public init(workingDirectory: URL?, sessionStartedAt: Date? = nil) {
+    /// The agent process itself, for agents that file their session under it.
+    public var processID: Int32?
+
+    public init(workingDirectory: URL?, sessionStartedAt: Date? = nil, processID: Int32? = nil) {
         self.workingDirectory = workingDirectory
         self.sessionStartedAt = sessionStartedAt
+        self.processID = processID
     }
 }
 
@@ -27,7 +31,11 @@ public struct TranscriptReading: Sendable, Equatable {
     /// tell "this session moved on" apart from "a different session won".
     public var sessionID: String
 
-    public init(prompts: [String], sessionID: String) {
+    /// The agent named this conversation itself, so nothing was guessed.
+    public var isCertain: Bool
+
+    public init(prompts: [String], sessionID: String, isCertain: Bool = false) {
+        self.isCertain = isCertain
         self.prompts = prompts
         self.sessionID = sessionID
     }
@@ -49,10 +57,25 @@ public protocol LLMTranscriptSource: Sendable {
     ///
     /// Nil when it cannot be told — no transcript, or nothing in it yet.
     func isAwaitingUser(for query: TranscriptQuery) async -> Bool?
+
+    /// What the agent itself calls this conversation, when it keeps a title.
+    func conversationTitle(for query: TranscriptQuery) async -> ConversationTitle?
+}
+
+/// A conversation's own title, and which conversation it belongs to.
+public struct ConversationTitle: Sendable, Equatable {
+    public let title: String
+    public let sessionID: String
+
+    public init(title: String, sessionID: String) {
+        self.title = title
+        self.sessionID = sessionID
+    }
 }
 
 public extension LLMTranscriptSource {
     func isAwaitingUser(for query: TranscriptQuery) async -> Bool? { nil }
+    func conversationTitle(for query: TranscriptQuery) async -> ConversationTitle? { nil }
 }
 
 /// Used by providers whose on-disk format has not been verified yet, so they

@@ -20,7 +20,7 @@ struct DropZoneView: View {
             // The scrim, so the terminal reads as behind this rather than
             // beside it. Dark on any theme: the box and its text are the only
             // things that should be legible for the moment they are up.
-            theme.terminal.background.color.opacity(0.72)
+            theme.chrome.bed.color.opacity(0.72)
 
             VStack(spacing: 10) {
                 Image(systemName: "arrow.down.document")

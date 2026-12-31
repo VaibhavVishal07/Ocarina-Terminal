@@ -59,20 +59,11 @@ struct FeedbackView: View {
             .frame(height: 1)
     }
 
-    /// The board's alphabet, because this sheet is the one place the app asks
-    /// for something rather than doing something, and the mark is what it has
-    /// instead of a personality.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            DotMatrixText(
-                text: "FEEDBACK",
-                // Small: it is a mark on a sheet, not the sheet's headline.
-                cell: 1.7,
-                gap: 0.85,
-                lit: theme.board.lit.color,
-                unlit: theme.board.unlit.color
-            )
-            .accessibilityLabel("Feedback")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Share Feedback")
+                .font(theme.uiFont(13, weight: .semibold))
+                .foregroundStyle(theme.chrome.textPrimary.color)
 
             Text("Something in here annoyed you. Good \u{2014} that is the useful kind.")
                 .font(theme.uiFont(11.5))
@@ -112,7 +103,7 @@ struct FeedbackView: View {
             }
         }
         .frame(height: 168)
-        .background(theme.terminal.background.color.opacity(0.5))
+        .background(theme.chrome.bed.color.opacity(0.5))
     }
 
     private var footer: some View {

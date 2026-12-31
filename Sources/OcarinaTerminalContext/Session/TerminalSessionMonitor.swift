@@ -94,7 +94,14 @@ public actor TerminalSessionMonitor {
     /// these draw while they think and go quiet the moment they are waiting on
     /// you, which is exactly the line the tab's dot needs to draw.
     private func activity(foregroundProcessName: String?, now: Date = Date()) -> TabActivity {
-        if isCommandRunning { return .running }
+        // Nothing owns the terminal, so whatever was running is over. A shell
+        // that ends with `exit`, or with a dropped connection, has announced a
+        // command and will never announce its end.
+        guard foregroundProcessName != nil else { return ended }
+
+        // Presence is not work for these, whatever the shell says about them:
+        // the shell counts an agent as one command from launch to quit.
+        if isCommandRunning, !Self.isInteractive(foregroundProcessName ?? "") { return .running }
 
         if let process = foregroundProcessName,
            !GenericProcessContextProvider.shellNames.contains(process.lowercased()) {
@@ -107,6 +114,11 @@ public actor TerminalSessionMonitor {
             return hasProducedOutput ? .succeeded : .idle
         }
 
+        return ended
+    }
+
+    /// How the last command to finish left things.
+    private var ended: TabActivity {
         guard let lastExitCode else { return .idle }
         return lastExitCode == 0 ? .succeeded : .failed(exitCode: lastExitCode)
     }
@@ -153,6 +165,7 @@ public actor TerminalSessionMonitor {
             foregroundProcessName: name,
             foregroundCommandLine: arguments,
             foregroundProcessStartTime: ProcessInspector.startTime(of: pid),
+            foregroundProcessID: pid,
             workingDirectory: directory,
             projectRoot: projectRoot(of: directory),
             escapeSequenceTitle: escapeSequenceTitle,

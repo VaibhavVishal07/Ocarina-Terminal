@@ -24,7 +24,7 @@ struct CloseTabTests {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let first = model.newTab(workingDirectory: dir)
         let second = model.newTab(workingDirectory: dir)
         let third = model.newTab(workingDirectory: dir)
@@ -42,7 +42,7 @@ struct CloseTabTests {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let a = model.newTab(workingDirectory: dir)
         let b = model.newTab(workingDirectory: dir)
         let c = model.newTab(workingDirectory: dir)
@@ -64,7 +64,7 @@ struct CloseTabTests {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let a = model.newTab(workingDirectory: dir)
         let b = model.newTab(workingDirectory: dir)
         defer { model.closeTab(a.id) }
@@ -80,7 +80,7 @@ struct CloseTabTests {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let only = model.newTab(workingDirectory: dir)
         model.closeTab(only.id)
 
@@ -95,7 +95,7 @@ struct CloseTabTests {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let a = model.newTab(workingDirectory: dir)
         let b = model.newTab(workingDirectory: dir)
         defer { model.closeTab(b.id) }

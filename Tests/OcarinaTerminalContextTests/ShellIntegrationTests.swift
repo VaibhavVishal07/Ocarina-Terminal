@@ -53,4 +53,29 @@ struct ShellIntegrationTests {
         #expect(ShellIntegration.environment(forShell: "/bin/bash", base: base) == base)
         #expect(ShellIntegration.environment(forShell: "/bin/fish", base: base) == base)
     }
+
+    @Test("The folder zsh reports is the folder it is in", arguments: ["plain", "100% done"])
+    func reportsTheFolder(name: String) throws {
+        let support = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ocarina-si-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        let folder = support.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: support) }
+        _ = ShellIntegration.environment(forShell: "/bin/zsh", base: ["HOME": support.path], supportDirectory: support)
+        let script = try String(contentsOf: support.appendingPathComponent(".zshrc"), encoding: .utf8)
+        let start = try #require(script.range(of: "_ocarina_cwd() {"))
+        let end = try #require(script.range(of: "\n}", range: start.upperBound..<script.endIndex))
+
+        let zsh = Process(), out = Pipe()
+        zsh.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        zsh.arguments = ["-fc", script[start.lowerBound..<end.upperBound] + "\nHOST=; _ocarina_cwd"]
+        zsh.currentDirectoryURL = folder
+        zsh.standardOutput = out
+        try zsh.run()
+        zsh.waitUntilExit()
+        let said = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let address = said.replacingOccurrences(of: "\u{1b}]7;", with: "").replacingOccurrences(of: "\u{7}", with: "")
+        #expect(URL(string: address)?.lastPathComponent == name)
+    }
 }

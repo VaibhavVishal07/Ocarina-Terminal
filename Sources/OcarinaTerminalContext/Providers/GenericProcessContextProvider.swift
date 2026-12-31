@@ -23,6 +23,10 @@ public struct GenericProcessContextProvider: TerminalContextProvider, Sendable {
     public var recognizedConfidence: Double = 0.65
     public var unrecognizedConfidence: Double = 0.45
 
+    /// How long a command has to have been running to name the tab. Without it
+    /// a two-second `git status` renames the tab and takes it back.
+    public var settlingTime: TimeInterval = 5
+
     public init(agentExecutables: Set<String> = ["claude", "codex", "gemini", "opencode", "aider"]) {
         self.agentExecutables = agentExecutables
     }
@@ -33,6 +37,8 @@ public struct GenericProcessContextProvider: TerminalContextProvider, Sendable {
     }
 
     public func observe(_ session: TerminalSessionSnapshot) async -> ContextObservation? {
+        if let started = session.foregroundProcessStartTime,
+           Date().timeIntervalSince(started) < settlingTime { return nil }
         let argv = session.foregroundCommandLine.isEmpty
             ? [session.foregroundProcessName].compactMap { $0 }
             : session.foregroundCommandLine

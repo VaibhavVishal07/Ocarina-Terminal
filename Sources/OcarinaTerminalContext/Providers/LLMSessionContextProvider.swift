@@ -12,6 +12,9 @@ public struct LLMSessionContextProvider: TerminalContextProvider, Sendable {
     public let executableNames: Set<String>
     public let transcripts: any LLMTranscriptSource
 
+    /// The agent's own title for the conversation. Clear of the transcript's by
+    /// more than the engine's margin, so it replaces a guess when it arrives.
+    public var ownTitleConfidence: Double = 1
     /// A task read from session metadata is the strongest signal available.
     public var transcriptConfidence: Double = 0.85
     /// A title the agent set itself via OSC is weaker but still task-shaped.
@@ -37,8 +40,27 @@ public struct LLMSessionContextProvider: TerminalContextProvider, Sendable {
     public func observe(_ session: TerminalSessionSnapshot) async -> ContextObservation? {
         let query = TranscriptQuery(
             workingDirectory: session.workingDirectory,
-            sessionStartedAt: session.foregroundProcessStartTime
+            sessionStartedAt: session.foregroundProcessStartTime,
+            processID: session.foregroundProcessID
         )
+        // What the agent calls the conversation itself. It has read the whole
+        // thing and we have read one line of it, so its title is used as it
+        // stands rather than put through the word filter.
+        if let own = await transcripts.conversationTitle(for: query) {
+            var observation = ContextObservation(
+                title: own.title,
+                activeTask: own.title,
+                source: .llmSession,
+                confidence: ownTitleConfidence,
+                processName: displayName,
+                projectName: session.projectName,
+                workingDirectory: session.workingDirectory,
+                continuityID: "\(identifier):\(own.sessionID)"
+            )
+            observation.isCertain = true
+            return observation
+        }
+
         if let reading = await transcripts.latestPrompts(for: query) {
             // The opening ask, which is what the conversation is *for*, and
             // the one thing about it that never changes. Walking forward from
@@ -46,7 +68,7 @@ public struct LLMSessionContextProvider: TerminalContextProvider, Sendable {
             // this" — without ever reaching for the latest aside.
             for prompt in reading.prompts {
                 guard let title = TitleFormatter.title(fromNaturalLanguage: prompt) else { continue }
-                return ContextObservation(
+                var observation = ContextObservation(
                     title: title,
                     activeTask: prompt,
                     source: .llmSession,
@@ -56,6 +78,8 @@ public struct LLMSessionContextProvider: TerminalContextProvider, Sendable {
                     workingDirectory: session.workingDirectory,
                     continuityID: "\(identifier):\(reading.sessionID)"
                 )
+                observation.isCertain = reading.isCertain
+                return observation
             }
         }
 
@@ -93,10 +117,17 @@ public struct LLMSessionContextProvider: TerminalContextProvider, Sendable {
     /// work was any good — the same caveat `AgentTaskSource` carries about the
     /// word "finished" — but "the agent has stopped and is waiting for you" is
     /// exactly what the green dot claims.
+    ///
+    /// Claude's own word comes before the transcript, which only ever shows an
+    /// ask without an answer: one that failed looks the same as one in progress.
     public func activity(_ session: TerminalSessionSnapshot) async -> TabActivity? {
+        if let live = LiveClaudeSession.read(processID: session.foregroundProcessID)?.activity {
+            return live
+        }
         let query = TranscriptQuery(
             workingDirectory: session.workingDirectory,
-            sessionStartedAt: session.foregroundProcessStartTime
+            sessionStartedAt: session.foregroundProcessStartTime,
+            processID: session.foregroundProcessID
         )
         guard let awaiting = await transcripts.isAwaitingUser(for: query) else { return nil }
         return awaiting ? .succeeded : .running

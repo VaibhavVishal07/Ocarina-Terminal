@@ -93,6 +93,20 @@ public struct TabNamingEngine: Sendable {
             return .rejectedWeakerSource
         }
 
+        // The agent says which conversation this is, so there is no rival to
+        // guard against. A different conversation in the same tab, or a better
+        // title for this one, goes up at once; a weaker one never does.
+        if observation.isCertain {
+            let sameConversation = observation.continuityID == context.continuityID
+            if !sameConversation || observation.confidence > context.contextConfidence {
+                adopt(observation, into: &context, at: now)
+                return .accepted
+            }
+            if observation.confidence < context.contextConfidence {
+                return .rejectedInsufficientMargin
+            }
+        }
+
         // Same source, different title — this is the churn case.
         guard now.timeIntervalSince(context.lastContextUpdate) >= policy.minimumDwell else {
             return .rejectedWithinDwell

@@ -32,32 +32,19 @@ struct OcarinaModelTests {
         return false
     }
 
-    /// There is no switch any more, and no ⌘J. The panel is shown whenever an
-    /// agent is in front of the selected tab, which is the only condition
-    /// left — a list of outstanding work you can turn off is a list you turn
-    /// off and then do not have when it matters.
-    @Test("Tasks poll from the moment the model starts, with nothing to turn on")
-    func taskPollingIsUnconditional() {
-        let model = OcarinaModel()
-        model.startWatchingTasks()
-        // Nothing to assert about a switch: what matters is that asking for
-        // the list never depends on one.
-        #expect(model.tasks.isEmpty)
-    }
-
     @Test("Nothing shells out for names until the terminal is used")
     func summariserWaitsForInput() throws {
         let directory = try makeProjectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
 
         // Summarising runs the `claude` binary, and a subprocess asks for its
         // permissions in Ocarina's name. A window that has only just opened has
         // asked for nothing, so it must not have earned that yet.
-        #expect(!model.summarisingAllowed)
+        #expect(!model.stylingAllowed)
     }
 
     @Test("Typing is what lets the summariser run")
@@ -65,13 +52,13 @@ struct OcarinaModelTests {
         let directory = try makeProjectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
-        #expect(!model.summarisingAllowed)
+        #expect(!model.stylingAllowed)
 
         model.session(for: tab.id)?.type("x")
-        #expect(model.summarisingAllowed)
+        #expect(model.stylingAllowed)
     }
 
     @Test("A new tab starts named for where it is")
@@ -79,7 +66,7 @@ struct OcarinaModelTests {
         let directory = try makeProjectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
 
@@ -88,13 +75,9 @@ struct OcarinaModelTests {
         #expect(model.session(for: tab.id) != nil)
     }
 
-    /// The rule that replaced "the tab is named after the work".
-    ///
-    /// A long-running command used to rename the tab to what it was doing. The
-    /// name is the project now and it holds while the work changes underneath
-    /// it — what the tab is *doing* is the dot's job, and the panel's, and the
-    /// menu bar's. This asserts the holding.
-    @Test("Running a command does not rename the tab")
+    /// Names come from work that lasts. A command has to have been running for
+    /// a few seconds before the tab takes its name.
+    @Test("A command that has only just started does not rename the tab")
     func nameSurvivesTheWork() async throws {
         let directory = try makeProjectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -104,9 +87,7 @@ struct OcarinaModelTests {
             encoding: .utf8
         )
 
-        let model = OcarinaModel(
-            namingService: TabNamingService(interval: .milliseconds(50))
-        )
+        let model = isolatedModel(naming: TabNamingService(interval: .milliseconds(50)))
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
         let session = try #require(model.session(for: tab.id))
@@ -115,10 +96,9 @@ struct OcarinaModelTests {
 
         try? await Task.sleep(for: .milliseconds(800))
         session.send(text: "exec python3 generate_report.py\n")
-        // Long enough that the old behaviour would certainly have renamed it.
-        try? await Task.sleep(for: .seconds(3))
+        try? await Task.sleep(for: .milliseconds(1500))
 
-        #expect(tab.title == named, "the project name has to outlast the work")
+        #expect(tab.title == named, "nothing has lasted yet")
         // The secondary line still names the process and where it is running,
         // which is where "what it is doing" belongs.
         #expect(tab.subtitle?.contains(directory.lastPathComponent) == true)
@@ -129,7 +109,7 @@ struct OcarinaModelTests {
         let directory = try makeProjectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
         let original = tab.title
@@ -148,9 +128,7 @@ struct OcarinaModelTests {
         let directory = try makeProjectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel(
-            namingService: TabNamingService(interval: .milliseconds(50))
-        )
+        let model = isolatedModel(naming: TabNamingService(interval: .milliseconds(50)))
         let tab = model.newTab(workingDirectory: directory)
         defer { model.closeTab(tab.id) }
         let session = try #require(model.session(for: tab.id))
@@ -169,7 +147,7 @@ struct OcarinaModelTests {
 
     @Test("Closing a tab removes it and selects another")
     func closingTabs() throws {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let first = model.newTab()
         let second = model.newTab()
 
@@ -185,7 +163,7 @@ struct OcarinaModelTests {
 
     @Test("Closing the tab you are in lands on its neighbour, not the first tab")
     func closingSelectsNeighbour() throws {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let first = model.newTab()
         _ = model.newTab()
         let third = model.newTab()
@@ -217,7 +195,7 @@ struct OcarinaModelTests {
     // MARK: - Moving between sessions
 
     private func windowWithTabs(_ count: Int) -> (OcarinaModel, [TabItem]) {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let made = (0..<count).map { _ in model.newTab() }
         return (model, made)
     }
@@ -264,41 +242,11 @@ struct OcarinaModelTests {
         #expect(model.selectedTabID == tabs[2].id)
     }
 
-    @Test("The palette's order is what you looked at last, not what you made last")
-    func recencyLeadsThePalette() {
-        let (model, tabs) = windowWithTabs(4)
-        defer { tabs.forEach { model.closeTab($0.id) } }
-
-        model.selectTab(tabs[0].id)
-        model.selectTab(tabs[2].id)
-        // Most recent first, then the rest in the order they were visited,
-        // and the column's own order behind that.
-        #expect(model.tabsByRecency.map(\.id).prefix(3)
-                == [tabs[2].id, tabs[0].id, tabs[3].id])
-        // Every open session is in it — the palette's list is never shorter
-        // than the sidebar's.
-        #expect(Set(model.tabsByRecency.map(\.id)) == Set(tabs.map(\.id)))
-    }
-
-    @Test("A closed session leaves the order with it")
-    func closingLeavesNoGhost() {
-        let (model, tabs) = windowWithTabs(3)
-        model.selectTab(tabs[0].id)
-        model.closeTab(tabs[0].id)
-        defer { tabs.dropFirst().forEach { model.closeTab($0.id) } }
-
-        #expect(!model.tabsByRecency.contains { $0.id == tabs[0].id })
-        #expect(model.tabsByRecency.count == 2)
-        // And whatever the close landed on is now the most recent, so the
-        // palette does not open on the tab you just left.
-        #expect(model.tabsByRecency.first?.id == model.selectedTabID)
-    }
-
     // MARK: - Ringing
 
     @Test("A ring in the tab you are looking at is not news")
     func ringingWhereYouAlreadyAre() {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let a = model.newTab(), b = model.newTab()
         defer { [a, b].forEach { model.closeTab($0.id) } }
 
@@ -313,7 +261,7 @@ struct OcarinaModelTests {
 
     @Test("Looking at a tab is the answer to it")
     func lookingSettlesIt() {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let a = model.newTab(), b = model.newTab()
         defer { [a, b].forEach { model.closeTab($0.id) } }
 
@@ -328,7 +276,7 @@ struct OcarinaModelTests {
 
     @Test("A failed tab keeps its number rather than its ring")
     func failureOutranksTheRing() {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let a = model.newTab(), b = model.newTab()
         defer { [a, b].forEach { model.closeTab($0.id) } }
 

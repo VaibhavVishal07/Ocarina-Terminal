@@ -14,6 +14,8 @@ public struct TerminalSessionSnapshot: Sendable, Equatable {
     /// When the foreground process started. Providers that read a tool's own
     /// session files use it to pick this terminal's session out of several.
     public var foregroundProcessStartTime: Date?
+    /// Its process id, which is how Claude Code files the conversation it is in.
+    public var foregroundProcessID: Int32?
     public var workingDirectory: URL?
     /// Root of the project the working directory sits inside, as
     /// `ProjectLocator` reads it. Resolved by the monitor rather than computed
@@ -31,6 +33,7 @@ public struct TerminalSessionSnapshot: Sendable, Equatable {
         foregroundProcessName: String? = nil,
         foregroundCommandLine: [String] = [],
         foregroundProcessStartTime: Date? = nil,
+        foregroundProcessID: Int32? = nil,
         workingDirectory: URL? = nil,
         projectRoot: URL? = nil,
         escapeSequenceTitle: String? = nil,
@@ -41,6 +44,7 @@ public struct TerminalSessionSnapshot: Sendable, Equatable {
         self.foregroundProcessName = foregroundProcessName
         self.foregroundCommandLine = foregroundCommandLine
         self.foregroundProcessStartTime = foregroundProcessStartTime
+        self.foregroundProcessID = foregroundProcessID
         self.workingDirectory = workingDirectory
         self.projectRoot = projectRoot
         self.escapeSequenceTitle = escapeSequenceTitle

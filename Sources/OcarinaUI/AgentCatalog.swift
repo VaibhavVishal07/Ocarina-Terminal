@@ -8,10 +8,6 @@ import Foundation
 /// question they actually have is "what do I put in here". This is the answer,
 /// spelled out as four things you can press.
 public struct AgentTool: Identifiable, Sendable, Equatable {
-    /// The same id as the `Recipe` in the bundled catalogue, which is where the
-    /// install command comes from. One id rather than a command repeated here:
-    /// a plate and a recipe that disagree about what "Claude Code" installs is
-    /// a bug nobody would find until it ran.
     public let id: String
     /// What to look for on the `PATH`, and what to type to start it.
     public let executable: String
@@ -35,6 +31,9 @@ public struct AgentTool: Identifiable, Sendable, Equatable {
     /// stays four icons and four words; it is what a screen reader is told,
     /// and the only place the answer is written down.
     public let blurb: String
+    /// Run in a new tab when the tool is missing. Checked 2026-09-05 against
+    /// code.claude.com/docs/en/setup and the two npm package pages.
+    public let install: String
 }
 
 /// The agents the board offers, and whether each is on this machine.
@@ -45,6 +44,8 @@ public enum AgentCatalog {
     /// empty terminal it replaced: no way to tell which one to press. These
     /// three are the ones with a bundled recipe, so every plate on the board
     /// can actually do the thing it offers.
+    static var claude: AgentTool { all[0] }
+
     public static let all: [AgentTool] = [
         AgentTool(
             id: "claude-code",
@@ -52,7 +53,8 @@ public enum AgentCatalog {
             label: "Claude",
             name: "Claude Code",
             mark: .burst,
-            blurb: "By Anthropic. Reads and edits your files."
+            blurb: "By Anthropic. Reads and edits your files.",
+            install: "curl -fsSL https://claude.ai/install.sh | bash"
         ),
         AgentTool(
             id: "gemini-cli",
@@ -60,7 +62,8 @@ public enum AgentCatalog {
             label: "Gemini",
             name: "Gemini CLI",
             mark: .spark,
-            blurb: "By Google. Asks and edits from the shell."
+            blurb: "By Google. Asks and edits from the shell.",
+            install: "npm install -g @google/gemini-cli"
         ),
         AgentTool(
             id: "codex-cli",
@@ -68,7 +71,8 @@ public enum AgentCatalog {
             label: "Codex",
             name: "Codex CLI",
             mark: .hexagon,
-            blurb: "By OpenAI. Writes and runs code for you."
+            blurb: "By OpenAI. Writes and runs code for you.",
+            install: "npm install -g @openai/codex"
         ),
     ]
 

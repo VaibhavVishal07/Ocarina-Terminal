@@ -1,5 +1,8 @@
 # A Terminal for Your First One
 
+> An early design note. Some of what it describes, Quick Actions among it, has
+> since been removed. The [README](../README.md) says what the app does now.
+
 Ocarina is for people whose first terminal is this one. Not a lighter version
 of a developer terminal — a different product, aimed at someone who came from a
 web interface, opened Terminal.app once, and closed it.

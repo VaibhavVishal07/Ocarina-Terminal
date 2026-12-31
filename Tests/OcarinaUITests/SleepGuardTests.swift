@@ -141,3 +141,62 @@ struct SleepGuardTests {
         return String(decoding: data, as: UTF8.self)
     }
 }
+
+@MainActor
+private final class FakeLid: LidSleepSwitch {
+    var sleeps = true
+    func setSleepsOnClose(_ sleeps: Bool) -> Bool { self.sleeps = sleeps; return true }
+}
+
+@Suite("Keeping the Mac awake with the lid shut")
+@MainActor
+struct LidTests {
+    private let defaults = UserDefaults(suiteName: "ocarina-lid-\(UUID().uuidString)")!
+
+    private func make(_ lid: FakeLid, battery: @escaping () -> Int? = { nil }) -> SleepGuard {
+        SleepGuard(assertion: FakeAssertion(), defaults: defaults, lid: lid, battery: battery)
+    }
+
+    @Test("Off until asked for, then remembered")
+    func optIn() {
+        let lid = FakeLid()
+        let first = make(lid)
+        first.start()
+        #expect(lid.sleeps)
+        first.coversClosedLid = true
+        #expect(!lid.sleeps)
+        first.stop()
+        #expect(lid.sleeps, "quitting gives it back")
+
+        let next = make(lid)
+        next.start()
+        #expect(!lid.sleeps)
+        next.stop()
+    }
+
+    @Test("Turning keep-awake off lets the lid sleep the Mac again")
+    func followsTheMainSwitch() {
+        let lid = FakeLid()
+        let guardian = make(lid)
+        guardian.start()
+        guardian.coversClosedLid = true
+        guardian.isEnabled = false
+        #expect(lid.sleeps)
+    }
+
+    @Test("A low battery wins")
+    func lowBattery() {
+        let lid = FakeLid()
+        var charge: Int? = 50
+        let guardian = make(lid, battery: { charge })
+        guardian.coversClosedLid = true
+        #expect(!lid.sleeps)
+        charge = 10
+        guardian.syncLid()
+        #expect(lid.sleeps)
+        charge = nil
+        guardian.syncLid()
+        #expect(!lid.sleeps)
+        guardian.stop()
+    }
+}

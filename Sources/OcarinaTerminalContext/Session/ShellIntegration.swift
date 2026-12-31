@@ -99,9 +99,10 @@ public enum ShellIntegration {
             # actually work in without ever asking you to add one.
             #
             # Percent first, or encoding a space would go on to encode the
-            # percent it just wrote.
+            # percent it just wrote. Escaped, because a bare % there means "at
+            # the end" to zsh, and every path came out with one stuck on it.
             _ocarina_cwd() {
-              local encoded=${PWD//%/%25}
+              local encoded=${PWD//\\%/%25}
               encoded=${encoded// /%20}
               printf '\\e]7;file://%s%s\\a' "${HOST}" "$encoded"
             }

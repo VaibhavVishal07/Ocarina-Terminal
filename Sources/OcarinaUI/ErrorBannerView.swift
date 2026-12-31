@@ -21,7 +21,7 @@ struct ErrorBannerView: View {
 
             // Names the fact without dressing it up. "Exit code 1" is the
             // technical truth and says nothing; this says what happened.
-            Text("That didn't work.")
+            Text("That didn’t work.")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.chrome.textPrimary.color)
 
@@ -32,7 +32,7 @@ struct ErrorBannerView: View {
 
             Spacer(minLength: 8)
 
-            Button(hasAgent ? "Explain this" : "Get something that can explain it", action: explain)
+            Button(hasAgent ? "Explain this" : "Install Claude to explain it", action: explain)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .tint(theme.chrome.accent.color)

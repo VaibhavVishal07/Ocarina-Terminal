@@ -105,7 +105,7 @@ struct NewTabPlacementTests {
         let directory = try projectDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let first = model.newTab(workingDirectory: directory)
         defer { model.closeTab(first.id) }
 
@@ -135,7 +135,7 @@ struct NewTabPlacementTests {
         let inside = repository.appendingPathComponent("Sources/OcarinaUI", isDirectory: true)
         try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let tab = model.newTab(workingDirectory: inside)
         defer { model.closeTab(tab.id) }
 
@@ -149,7 +149,7 @@ struct NewTabPlacementTests {
     /// brought in to replace, kept for the one case it is still right for.
     @Test("A tab in the home directory has no project")
     func homeIsNotAProject() throws {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let home = FileManager.default.homeDirectoryForCurrentUser
         let tab = model.newTab(workingDirectory: home)
         defer { model.closeTab(tab.id) }
@@ -161,7 +161,7 @@ struct NewTabPlacementTests {
         let a = try projectDirectory(), b = try projectDirectory()
         defer { try? FileManager.default.removeItem(at: a); try? FileManager.default.removeItem(at: b) }
 
-        let model = OcarinaModel()
+        let model = isolatedModel()
         let first = model.newTab(workingDirectory: a)
         defer { model.closeTab(first.id) }
         let second = model.newTab(workingDirectory: b)

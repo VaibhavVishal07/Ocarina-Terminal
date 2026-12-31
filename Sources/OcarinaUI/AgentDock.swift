@@ -19,36 +19,24 @@ struct AgentDock: View {
     /// never touches the file system while it lays itself out.
     let installed: Set<String>
     let onPick: (AgentTool) -> Void
-    let onMore: () -> Void
-
-    /// Whether the landing screen has finished introducing itself.
-    ///
-    /// The row comes in behind the mark, a tile at a time, left to right — the
-    /// same direction the name lights in, so the whole screen assembles in one
-    /// sweep rather than in two arguing about which way to read it. Defaults to
-    /// true, because everywhere other than that first appearance the row is
-    /// simply there.
-    var hasArrived: Bool = true
 
     @State private var hovered: String?
 
-    private static let moreID = "more"
     /// Big enough to be the obvious target on an otherwise empty screen, and
     /// no bigger: four of these plus the wordmark is the whole composition.
     private static let tile: CGFloat = 62
     private static let mark: CGFloat = 25
-    private static let corner: CGFloat = 17
+    private static let corner: CGFloat = 12
     private static let gap: CGFloat = 18
 
-    private var lit: Color { theme.board.lit.color }
-    private var litDim: Color { theme.board.litDim.color }
-    private var amber: Color { theme.board.highlight.color }
+    private var present: Color { theme.chrome.textPrimary.color }
+    private var absent: Color { theme.chrome.textTertiary.color }
 
     var body: some View {
         let tools = AgentCatalog.ordered(byInstalled: installed)
 
         return HStack(alignment: .top, spacing: Self.gap) {
-            ForEach(Array(tools.enumerated()), id: \.element.id) { index, tool in
+            ForEach(tools) { tool in
                 let isInstalled = installed.contains(tool.id)
                 item(
                     id: tool.id,
@@ -63,48 +51,7 @@ struct AgentDock: View {
                     name: tool.name,
                     onPress: { onPick(tool) }
                 )
-                .modifier(Arrival(hasArrived: hasArrived, place: index))
             }
-
-            // Node, Git, Homebrew, and any agent that arrives after this
-            // version shipped. A dock of three with no way past it is a dock
-            // that goes out of date the week something else appears.
-            item(
-                id: Self.moreID,
-                mark: .plus,
-                label: "More",
-                action: "Browse",
-                isInstalled: false,
-                hint: "Everything else Ocarina can install for you.",
-                name: "More tools",
-                onPress: onMore
-            )
-            .modifier(Arrival(hasArrived: hasArrived, place: tools.count))
-        }
-    }
-
-    /// One tile's share of the row's entrance.
-    ///
-    /// Up rather than down, and only eight points of it: a tile that drops in
-    /// reads as something falling into place, which is a heavier claim than a
-    /// row of icons should make about itself. Eight points is far enough to
-    /// see the order and short enough that the eye takes the row as one thing.
-    private struct Arrival: ViewModifier {
-        let hasArrived: Bool
-        let place: Int
-
-        /// A twentieth of a second apart. Any slower and the last tile is
-        /// visibly waiting its turn; any faster and there is no order to read.
-        private static let beat: Double = 0.05
-
-        func body(content: Content) -> some View {
-            content
-                .opacity(hasArrived ? 1 : 0)
-                .offset(y: hasArrived ? 0 : 8)
-                .animation(
-                    .easeOut(duration: 0.34).delay(Double(place) * Self.beat),
-                    value: hasArrived
-                )
         }
     }
 
@@ -121,21 +68,15 @@ struct AgentDock: View {
         // Dashed while it is not here yet. A missing tool needs to look like an
         // outline waiting to be filled rather than like a tool that is present
         // but switched off, and dimming alone reads as the second thing.
-        let edge: Color = isHovered ? amber : (isInstalled ? lit.opacity(0.55) : litDim.opacity(0.5))
+        let edge = theme.chrome.border.color.opacity(isHovered ? 0.35 : 0.18)
         let dash: [CGFloat] = isInstalled ? [] : [3, 3]
         let box = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
 
         return mark.filled(with: face)
             .frame(width: Self.mark, height: Self.mark)
             .frame(width: Self.tile, height: Self.tile)
-            .background { box.fill(.ultraThinMaterial).opacity(isHovered ? 0.7 : 0.38) }
+            .background { box.fill(theme.chrome.rowHover.color.opacity(isHovered ? 0.10 : 0.05)) }
             .overlay { box.strokeBorder(edge, style: StrokeStyle(lineWidth: 1, dash: dash)) }
-            // A press should feel like the icon moved, not like a rectangle
-            // somewhere changed colour. It lifts as well as growing: scale
-            // alone is a tile getting closer to you, and two points of rise
-            // with it is a tile picking itself up off the screen.
-            .scaleEffect(isHovered ? 1.05 : 1)
-            .offset(y: isHovered ? -2 : 0)
     }
 
     private func item(
@@ -149,7 +90,7 @@ struct AgentDock: View {
         onPress: @escaping () -> Void
     ) -> some View {
         let isHovered = hovered == id
-        let face = isHovered ? amber : (isInstalled ? lit : litDim)
+        let face = isHovered || isInstalled ? present : absent
 
         return VStack(spacing: 9) {
             square(mark: mark, face: face, isInstalled: isInstalled, isHovered: isHovered)
@@ -161,7 +102,7 @@ struct AgentDock: View {
                                                  : theme.chrome.textSecondary.color)
                 Text(action)
                     .font(theme.uiFont(10.5, weight: .medium))
-                    .foregroundStyle(isHovered ? amber : theme.chrome.textTertiary.color)
+                    .foregroundStyle(theme.chrome.textTertiary.color)
             }
         }
         .frame(width: Self.tile)

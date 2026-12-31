@@ -16,7 +16,7 @@ import Foundation
 ///     OCARINA_SHOT=/tmp/shot.png \
 ///     OCARINA_SHOT_RUN='claude' \
 ///     OCARINA_SHOT_AFTER=8 \
-///     OCARINA_SHOT_STATE=themes \
+///     OCARINA_SHOT_STATE=skills \
 ///     build/Kazoo.app/Contents/MacOS/Kazoo
 ///
 /// `OCARINA_SHOT_RUN` opens a tab in the working directory and types the
@@ -29,20 +29,25 @@ import Foundation
 ///
 /// | Value | What it opens |
 /// |---|---|
-/// | `themes` | the theme picker |
+/// | `settings` | the settings window |
 /// | `skills` | the skills shelf |
 /// | `quick` | the quick actions drawer |
 /// | `empty` | closes every tab, leaving the landing board |
 ///
-/// The first two draw inside the window, so the window's own bitmap holds
-/// them. The drawer is a sheet, which macOS gives its own window, and `write`
+/// Settings has a window of its own, which is photographed instead. The drawer is a sheet, which macOS gives its own window, and `write`
 /// photographs that instead when one is attached.
 @MainActor
 public enum WindowShot {
 
+    /// This launch is for a picture, so it must not come to the front.
+    public static var isArmed: Bool {
+        ProcessInfo.processInfo.environment["OCARINA_SHOT"] != nil
+    }
+
     public static func arm(_ model: OcarinaModel) {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["OCARINA_SHOT"] else { return }
+        raiseBackdrop()
         let after = Double(environment["OCARINA_SHOT_AFTER"] ?? "") ?? 6
 
         if let command = environment["OCARINA_SHOT_RUN"], !command.isEmpty {
@@ -84,9 +89,12 @@ public enum WindowShot {
     /// runs before anybody has clicked into the window.
     private static func open(_ state: String, on model: OcarinaModel) {
         switch state {
-        case "themes": model.isThemePickerVisible = true
+        case "settings": model.showSettings()
         case "skills": model.isSkillsVisible = true
-        case "quick":  model.isQuickActionsVisible = true
+        case "voice":
+            model.voice.phase = .listening
+            model.voice.words = "Fix the total on the checkout page"
+            model.voice.level = 0.7
         case "empty":
             // The landing board is what the window draws with nothing open, so
             // the way to photograph it is to close what the launch opened.
@@ -97,12 +105,10 @@ public enum WindowShot {
 
     /// Puts back whatever `open` raised, so nothing is left holding the app.
     private static func close(_ state: String, on model: OcarinaModel) {
-        model.isThemePickerVisible = false
         model.isSkillsVisible = false
-        model.isQuickActionsVisible = false
     }
 
-    /// Draws the window's content view into a PNG.
+    /// Draws the window into a PNG.
     ///
     /// On the window's own background first. `NSVisualEffectView` is the one
     /// thing in this hierarchy that cannot draw itself into a bitmap — the blur
@@ -116,12 +122,24 @@ public enum WindowShot {
         // window as far as AppKit is concerned, so the main window's bitmap
         // comes back with the drawer missing and the window dimmed behind it.
         let main = NSApp.windows.first(where: { $0.isVisible && $0.attachedSheet == nil && !$0.isSheet })
-        guard let window = NSApp.windows.first(where: { $0.isSheet && $0.isVisible })
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Settings" })
+                        ?? NSApp.windows.first(where: { $0.isSheet && $0.isVisible })
                         ?? main
                         ?? NSApp.windows.first(where: { $0.isVisible }),
-              let view = window.contentView,
+              // The frame rather than the content, so the titlebar is in it.
+              let view = window.contentView?.superview ?? window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { return }
+        // The window server's own picture of this window first, because glass is
+        // composited there and a window cannot draw it for itself. An app may
+        // look at its own windows without Screen Recording. The call is out of
+        // the SDK, so it is found by name, and drawing by hand stands in.
+        if let picture = composited(window) {
+            try? NSBitmapImageRep(cgImage: picture)
+                .representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: path))
+            return
+        }
         view.cacheDisplay(in: view.bounds, to: rep)
 
         let size = view.bounds.size
@@ -137,5 +155,48 @@ public enum WindowShot {
               let png = flattened.representation(using: .png, properties: [:])
         else { return }
         try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    private static func composited(_ window: NSWindow) -> CGImage? {
+        guard window.windowNumber > 0 else { return nil }
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")
+        else { return nil }
+        // 8: this window alone. 1: without its shadow.
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        // Glass over nothing is grey. `OCARINA_SHOT_BACKDROP` names a picture
+        // to stand behind the window, in a window of ours that covers the whole
+        // of the shot, so nothing else on the screen is ever in it.
+        let screenTop = NSScreen.screens.first?.frame.maxY ?? 0
+        if let backdrop {
+            let frame = backdrop.frame
+            // 12: this window and what is below it.
+            return capture(
+                CGRect(x: frame.minX, y: screenTop - frame.maxY, width: frame.width, height: frame.height),
+                12, UInt32(window.windowNumber), 1
+            )?.takeRetainedValue()
+        }
+        return capture(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue()
+    }
+
+    private static var backdrop: NSWindow?
+
+    private static func raiseBackdrop() {
+        guard let path = ProcessInfo.processInfo.environment["OCARINA_SHOT_BACKDROP"],
+              let image = NSImage(contentsOfFile: path),
+              let window = NSApp.windows.first(where: { $0.identifier == OcarinaWindowView.windowIdentifier })
+        else { return }
+        let behind = NSWindow(
+            contentRect: window.frame.insetBy(dx: -40, dy: -40),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        behind.isReleasedWhenClosed = false
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.contents = image
+        view.layer?.contentsGravity = .resizeAspectFill
+        behind.contentView = view
+        behind.order(.below, relativeTo: window.windowNumber)
+        backdrop = behind
     }
 }

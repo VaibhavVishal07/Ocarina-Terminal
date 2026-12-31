@@ -60,119 +60,70 @@ public final class TabItem: Identifiable {
     /// show the same word twice. See `OcarinaModel.renumberProjects`.
     public var projectOrdinal: Int?
 
-    /// The tab's name: the project it is in.
+    /// The title says what the tab is for: a conversation's own name, or the
+    /// program running in it. See `TabContext.isNamedForWork`.
+    public var isNamedForWork = false
+
+    /// Kept at the front of the list, and left alone by ⌘W.
+    public var isPinned = false
+
+    /// The tab's name: what it is for, and the folder when nothing says.
     ///
-    /// It used to be the work — the prompt, run through a word filter and then
-    /// through a model that rewrote it into a to-do item. That was the app's
-    /// cleverest feature and its least useful one. **A name that changes every
-    /// time you ask for something is not a name**, it is a status line: you
-    /// cannot learn the column, you cannot point at a tab, and the one thing
-    /// you always know about a terminal — which codebase it is in — was the one
-    /// thing it never said.
-    ///
-    /// So the folder wins. It is stable for as long as the tab is, it is what
-    /// you would call the tab out loud, and with eight open it is the reading
-    /// that makes the column scannable. What the agent is *doing* has three
-    /// other homes already: the dot, the task panel, and the menu bar.
-    ///
-    /// A hand-typed name still beats it, and where there is no project — a
-    /// shell in a home directory — the old generated title stands in.
+    /// It was the folder alone for a while, because naming a tab after each
+    /// prompt gave it a new name every time you asked for something. Neither
+    /// held up: ten conversations started from one folder all had the same
+    /// name with a number after it. A conversation's own title is what makes
+    /// this work. The agent writes it knowing what the conversation is about,
+    /// and it stays put.
     public var title: String {
-        guard !isManuallyNamed else { return generatedTitle }
+        guard !isManuallyNamed, !isNamedForWork else { return generatedTitle }
         guard let project else { return generatedTitle }
         guard let ordinal = projectOrdinal else { return project }
         return "\(project) \(ordinal)"
     }
 
+    /// The folder, for under the name, when the name is not already it.
+    public var detail: String? {
+        guard isManuallyNamed || isNamedForWork, project != title else { return nil }
+        return project
+    }
+
+    /// An icon chosen by hand, which nothing automatic replaces.
+    public var chosenIcon: String?
+    /// The icon and label Claude picked for this title.
+    public var style: TabStylist.Style?
+
+    /// What to draw for this tab.
+    public var symbol: String {
+        if let chosenIcon { return chosenIcon }
+        if let style { return style.icon }
+        if let program = TabIcon.symbol(for: processName) { return program }
+        return isConversation || conversation != nil ? "bubble.left" : "terminal"
+    }
+
+    /// The name for a tile, which has room for a word.
+    public var shortTitle: String {
+        isManuallyNamed ? title : style?.label ?? title
+    }
+
+    // MARK: What is kept between launches
+
+    /// Files the notes of a chat with no conversation id of its own.
+    var noteID = UUID().uuidString
+    /// The Claude conversation in this tab, while there is one.
+    var conversation: SavedSession.Conversation?
+    /// The process that conversation was read from.
+    @ObservationIgnored var conversationProcess: Int32?
+    /// The conversation is to be resumed the first time the tab is looked at.
+    @ObservationIgnored var awaitsResume = false
+    /// The name it had last time, worn until the conversation is back.
+    @ObservationIgnored var restoredTitle: String?
+    /// Resuming takes a moment, and until then the shell is in front.
+    @ObservationIgnored var resumingUntil: Date?
+
     init(id: UUID, title: String) {
         self.id = id
         self.generatedTitle = title
-    }
-}
-
-/// One project folder's asks, across every tab open in it.
-///
-/// The unit the history is read in. A person with eight terminals open does not
-/// hold eight terminals in their head — they hold two or three projects, and
-/// the terminals are how they are working on them. So the heading is the
-/// folder, and the tab a line came from is a detail on the line rather than the
-/// thing you scan by.
-public struct ProjectHistory: Identifiable, Equatable, Sendable {
-    /// One ask, and the tab it can take you back to.
-    public struct Entry: Identifiable, Equatable, Sendable {
-        public let task: AgentTask
-        public let tabID: UUID
-        /// Shown only when a folder has more than one tab in it — see
-        /// `TaskHistoryView`. On its own it would repeat the heading.
-        public let tabTitle: String
-        public var id: String { "\(tabID)/\(task.id)" }
-    }
-
-    public let path: String
-    public let name: String
-    /// The folder the selected tab is in, which leads the list.
-    public let isCurrent: Bool
-    public let entries: [Entry]
-
-    public var id: String { path }
-    public var working: Int { entries.filter { $0.task.state == .working }.count }
-    /// Whether the same folder has asks from more than one tab, which is the
-    /// only case where a line needs to say which tab it came from.
-    public var isShared: Bool { Set(entries.map(\.tabID)).count > 1 }
-
-    /// What one tab contributes: where it is, and what has been asked in it.
-    public struct Reading: Sendable {
-        public let tabID: UUID
-        public let tabTitle: String
-        public let directory: URL
-        public let tasks: [AgentTask]
-
-        public init(tabID: UUID, tabTitle: String, directory: URL, tasks: [AgentTask]) {
-            self.tabID = tabID
-            self.tabTitle = tabTitle
-            self.directory = directory
-            self.tasks = tasks
-        }
-    }
-
-    /// Tabs in, folders out.
-    ///
-    /// Pulled out of the model as a plain function of its inputs, because the
-    /// ordering is the part with opinions in it and the model needs a live pty
-    /// to exist. Paths are standardised first: `/tmp` and `/private/tmp` are
-    /// the same folder, and two headings for one project is exactly the failure
-    /// this view is meant to fix.
-    public static func group(_ readings: [Reading], current: URL?) -> [ProjectHistory] {
-        let here = current?.standardizedFileURL.resolvingSymlinksInPath().path
-        var byDirectory: [String: [Entry]] = [:]
-
-        for reading in readings where !reading.tasks.isEmpty {
-            let path = reading.directory.standardizedFileURL.resolvingSymlinksInPath().path
-            byDirectory[path, default: []] += reading.tasks.map { task in
-                Entry(task: task, tabID: reading.tabID, tabTitle: reading.tabTitle)
-            }
-        }
-
-        return byDirectory.map { path, entries in
-            ProjectHistory(
-                path: path,
-                name: URL(fileURLWithPath: path).lastPathComponent,
-                isCurrent: path == here,
-                // Newest first: the ask you are waiting on is the one you came
-                // to look at, and it is always the last one you made.
-                entries: entries.sorted { $0.task.askedAt > $1.task.askedAt }
-            )
-        }.sorted { a, b in
-            // Where you are, then wherever was asked something most recently.
-            // Alphabetical would be stable and useless — the folder you touched
-            // a minute ago is the one you are coming back to.
-            if a.isCurrent != b.isCurrent { return a.isCurrent }
-            let (x, y) = (a.entries.first?.task.askedAt, b.entries.first?.task.askedAt)
-            if x != y { return (x ?? .distantPast) > (y ?? .distantPast) }
-            // A tie only happens with no tasks or identical timestamps; name
-            // keeps the order from shuffling between reads.
-            return a.name < b.name
-        }
     }
 }
 
@@ -181,8 +132,13 @@ public struct ProjectHistory: Identifiable, Equatable, Sendable {
 @Observable
 public final class OcarinaModel {
     public private(set) var tabs: [TabItem] = []
-    public var selectedTabID: UUID?
-    public var isCommandPaletteVisible = false
+    public var selectedTabID: UUID? {
+        didSet {
+            guard oldValue != selectedTabID else { return }
+            resumeSelectedConversation()
+            saveSession()
+        }
+    }
     public var isSkillsVisible = false
 
     /// Keeps the Mac awake while Ocarina is open. On by default.
@@ -192,42 +148,35 @@ public final class OcarinaModel {
     @ObservationIgnored private let namingService: TabNamingService
     @ObservationIgnored private var updateTask: Task<Void, Never>?
 
-    /// The look, and the list of looks available.
-    public let themes: ThemeStore
-
-    /// The commands the drawer offers, read once at launch.
-    public let recipes: [RecipeGroup] = RecipeCatalog.load()
-
     /// Whether this app has ever been launched on this machine.
     ///
     /// One bit, and the only thing Ocarina remembers about you between
     /// launches that is not a theme or a tab. It decides whether launch opens
     /// a tab or leaves the landing screen up; see `opensTabAtLaunch`.
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    /// How the window is arranged and what launch does.
+    public let preferences: Preferences
+    public let voice: VoiceInput
+    /// Notes and checkpoints, per chat.
+    public let notes: ChatNotes
+    let sessionStore: SessionStore
+    private let stylist = TabStylist()
+    @ObservationIgnored private let settingsWindow = SettingsWindow()
     private static let hasLaunchedKey = "ocarina.hasLaunched"
 
-    public var isQuickActionsVisible = false
     public var isFeedbackVisible = false
-    public var isThemePickerVisible = false
 
     /// Dismissed per failure, not for good: the next failing command shows it
     /// again, because the next one is a new thing the user does not understand.
     public var isErrorBannerVisible = true
 
-    /// Whether the summariser may shell out yet.
+    /// Whether Claude may be asked to pick icons yet: not until somebody types.
     ///
-    /// `TaskSummariser` runs the `claude` binary, and a subprocess inherits the
-    /// app's TCC identity: every protected thing it reads is asked about in
-    /// Ocarina's name. Run at startup it put "Ocarina would like to access your
-    /// Photo Library" — and a network volume prompt on the next run — in front
-    /// of someone who had done nothing but open a terminal, about a feature they
-    /// had not asked for and could not see.
-    ///
-    /// The panel is always open now, so "you opened it" is no longer a signal
-    /// anything can wait for. The first keystroke is: it cannot happen at
-    /// launch, and it means the session is genuinely in use. The heuristic
-    /// titles are on screen the whole time; only the better names wait.
-    @ObservationIgnored private(set) var summarisingAllowed = false
+    /// It runs the `claude` binary, and a subprocess inherits the app's TCC
+    /// identity. At launch that put a Photo Library prompt in Ocarina's name in
+    /// front of someone who had only opened a terminal.
+    @ObservationIgnored private(set) var stylingAllowed = false
 
     /// Set when a paste needs a word said about it first.
     public var pendingPaste: PasteInspector.Reading?
@@ -251,42 +200,6 @@ public final class OcarinaModel {
     }
     /// What the transcript says, before Claude has renamed any of it.
     public private(set) var rawTasks: [AgentTask] = []
-
-    /// The last list read for every tab, not only the one in front.
-    ///
-    /// `rawTasks` is the selected tab's, and it is what the panel and the menu
-    /// bar have always drawn. This is what makes the history cross-session: a
-    /// tab keeps the list it was last seen with, so switching away does not
-    /// blank it, and `pollOneBackgroundTab` walks the rest so a tab working
-    /// while you are looking elsewhere still moves.
-    public private(set) var tasksByTab: [UUID: [AgentTask]] = [:]
-
-    /// Tasks as the panel shows them.
-    ///
-    /// Computed rather than stored, so a title arriving from the summariser
-    /// reaches the panel on its own. Stored, it only updated on the next
-    /// transcript change — which never comes once you stop typing, so the
-    /// better titles appeared minutes later or not at all.
-    public var tasks: [AgentTask] {
-        _ = clearedRevision
-        let visible: [AgentTask]
-        if let directory = selectedSession?.currentDirectory,
-           let mark = cleared.mark(for: directory) {
-            visible = rawTasks.filter { $0.askedAt > mark }
-        } else {
-            visible = rawTasks
-        }
-        return visible.map { task in
-            guard let better = taskSummariser.title(for: task.prompt) else { return task }
-            return AgentTask(
-                id: task.id,
-                title: better,
-                prompt: task.prompt,
-                askedAt: task.askedAt,
-                state: task.state
-            )
-        }
-    }
 
     // MARK: - Dropping
 
@@ -420,14 +333,8 @@ public final class OcarinaModel {
     private func refreshStatusItem() {
         activityStatusItem.update(ActivityStatusItem.Reading(
             activity: tabs.isEmpty ? nil : reportedActivity,
-            task: selectedTaskTitle,
-            // `tasks`, not `rawTasks`: the menu shows the list the panel shows,
-            // cleared line and better titles included. Drawing a line under the
-            // panel and then finding everything you tidied still listed in the
-            // menu bar would make the clear look like it had failed.
-            tasks: tabs.isEmpty ? [] : tasks,
-            usage: usage,
-            speech: themes.theme.speech
+            task: selectedTab?.title,
+            usage: usage
         ))
     }
 
@@ -520,13 +427,6 @@ public final class OcarinaModel {
     }
 
     @ObservationIgnored private let taskSource = AgentTaskSource()
-    /// Per-project line under the list. Observed, so clearing redraws the panel
-    /// without waiting for the next poll.
-    @ObservationIgnored private var cleared = ClearedTasks()
-    /// Bumped when the line moves, purely so the computed `tasks` is re-read.
-    private var clearedRevision = 0
-    /// Better names for the same tasks, when an agent is around to write them.
-    public let taskSummariser = TaskSummariser()
     @ObservationIgnored private var taskRefresh: Task<Void, Never>?
 
     /// Re-reads the transcript on a timer.
@@ -568,113 +468,26 @@ public final class OcarinaModel {
     /// `agentInForeground`, which is where the cost always was.
     private func pollTasksIfWatched() {
         refreshTasks()
+        saveSession()
+        ticks += 1
+        if ticks % 5 == 0 { saveScreens() }
         pollOneBackgroundTab()
+        refreshStyles()
     }
 
-    /// Reads one tab that is not in front, and moves the cursor on.
-    ///
-    /// The history is a list of what every session is doing, so it cannot be
-    /// built only from the tab you happen to be looking at — a tab left working
-    /// while you switch away would sit on whatever it last said. But polling
-    /// all of them every two seconds multiplies the one real cost here by the
-    /// number of tabs, so it takes them one at a time: ten sessions are all
-    /// current within twenty seconds, and the tick costs what it always did.
-    ///
-    /// Everything expensive is still skipped the same way `refreshTasks` skips
-    /// it — an unchanged transcript by signature, and a tab with no agent in
-    /// front of it by `agentInForeground`.
+    /// Notes which conversation one tab that is not in front is holding, so all
+    /// of them can be resumed next launch. One per tick, so ten sessions cost
+    /// what one does.
     private func pollOneBackgroundTab() {
         let others = tabs.filter { $0.id != selectedTabID }
         guard !others.isEmpty else { return }
         backgroundCursor = (backgroundCursor + 1) % others.count
-        let tab = others[backgroundCursor]
-        guard let session = session(for: tab.id) else { return }
-
-        let id = tab.id
-        let directory = session.currentDirectory
-        let monitor = session.monitor
-        let source = taskSource
-
+        let id = others[backgroundCursor].id
+        guard let monitor = session(for: id)?.monitor else { return }
         Task { [weak self] in
-            let snapshot = await monitor?.snapshot()
-            let startedAt = snapshot?.foregroundProcessStartTime
-            let agentInForeground = AgentTaskSource.isAgent(snapshot?.foregroundProcessName)
-
-            let signature = await Task.detached {
-                source.signature(
-                    for: directory, startedAt: startedAt, agentInForeground: agentInForeground
-                )
-            }.value
-
-            guard let self else { return }
-            // Still open, and still not the one in front — `refreshTasks` owns
-            // that one and would otherwise write over it with an older read.
-            guard self.tabs.contains(where: { $0.id == id }), self.selectedTabID != id else { return }
-            guard signature != self.backgroundSignatures[id] || self.tasksByTab[id] == nil else { return }
-            self.backgroundSignatures[id] = signature
-
-            let read = await Task.detached {
-                source.tasks(
-                    for: directory, startedAt: startedAt, agentInForeground: agentInForeground
-                )
-            }.value
-            guard self.tabs.contains(where: { $0.id == id }), self.selectedTabID != id else { return }
-            self.tasksByTab[id] = read
+            let snapshot = await monitor.snapshot()
+            self?.noteConversation(snapshot, in: id)
         }
-    }
-
-    /// Every session's asks, grouped by the folder they were asked in.
-    ///
-    /// Grouped by project rather than listed flat because that is the question
-    /// being asked: not "what happened, in order" but "what is going on in the
-    /// thing I am working on". A folder with two tabs open in it is one heading
-    /// with both tabs' asks under it, which is also how you find the tab you
-    /// meant when two of them are called the same thing.
-    ///
-    /// The folder you are in leads, then the rest by their most recent ask. A
-    /// heading with nothing under it is dropped: a tab where no agent has been
-    /// asked anything is not history, it is an empty terminal.
-    public var sessionHistory: [ProjectHistory] {
-        ProjectHistory.group(
-            tabs.compactMap { tab in
-                guard let session = session(for: tab.id) else { return nil }
-                return ProjectHistory.Reading(
-                    tabID: tab.id,
-                    tabTitle: tab.title,
-                    // The project, not the folder inside it: two tabs open on
-                    // one repository — one in `Sources`, one in `Tests` — are
-                    // one thing you are working on, and the heading has to be
-                    // the thing rather than the two directories.
-                    directory: self.project(of: session),
-                    // The selected tab reads live, so a title the summariser
-                    // has just improved is on screen in both scopes at once —
-                    // `tasksByTab` holds what the poll last stored, which is
-                    // the raw reading.
-                    tasks: tab.id == selectedTabID ? tasks : (tasksByTab[tab.id] ?? [])
-                )
-            },
-            current: selectedSession.map(project(of:))
-        )
-    }
-
-    /// The folder a tab's history is filed under.
-    private func project(of session: TerminalSession) -> URL {
-        let directory = session.currentDirectory
-        return ProjectLocator.root(of: directory) ?? directory
-    }
-
-    /// Takes you to the tab an ask was made in.
-    ///
-    /// The whole point of the list: you read a line, you want the terminal it
-    /// came from. Selecting is all it does — it does not scroll the transcript
-    /// to that ask, because the pty holds the scrollback and there is no index
-    /// into it that would survive the program clearing the screen.
-    public func reveal(_ tabID: UUID) {
-        guard tabs.contains(where: { $0.id == tabID }) else { return }
-        selectedTabID = tabID
-        clearBell(tabID)
-        lastTaskSignature = nil
-        refreshTasks()
     }
 
     /// Somebody typed. Names may now cost a subprocess.
@@ -682,8 +495,8 @@ public final class OcarinaModel {
         // Typing into the tab settles it too, for the case where it rang while
         // it was already in front of you and you never had to switch.
         clearBell(selectedTabID)
-        guard !summarisingAllowed else { return }
-        summarisingAllowed = true
+        guard !stylingAllowed else { return }
+        stylingAllowed = true
         // The transcript is usually already read and unchanged, and
         // `refreshTasks` skips an unchanged one — so without this the better
         // names would wait on the next agent turn rather than the next poll.
@@ -726,9 +539,11 @@ public final class OcarinaModel {
             // and used to be handed that tab's.
             let snapshot = await monitor?.snapshot()
             let startedAt = snapshot?.foregroundProcessStartTime
+            let processID = snapshot?.foregroundProcessID
             let agentInForeground = AgentTaskSource.isAgent(snapshot?.foregroundProcessName)
 
             guard let self, self.selectedTabID == asking else { return }
+            if let snapshot, let asking { self.noteConversation(snapshot, in: asking) }
             // Recorded whatever else this poll decides. It is what the skills
             // row is drawn from, and a `snapshot()` is a couple of calls into
             // libproc — cheap enough to take on every poll rather than to
@@ -749,7 +564,8 @@ public final class OcarinaModel {
             }
             let signature = await Task.detached {
                 source.signature(
-                    for: directory, startedAt: startedAt, agentInForeground: agentInForeground
+                    for: directory, startedAt: startedAt, processID: processID,
+                    agentInForeground: agentInForeground
                 )
             }.value
 
@@ -759,7 +575,8 @@ public final class OcarinaModel {
 
             let read = await Task.detached {
                 source.tasks(
-                    for: directory, startedAt: startedAt, agentInForeground: agentInForeground
+                    for: directory, startedAt: startedAt, processID: processID,
+                    agentInForeground: agentInForeground
                 )
             }.value
             guard self.selectedTabID == asking else { return }
@@ -768,50 +585,15 @@ public final class OcarinaModel {
     }
 
     private func apply(_ read: [AgentTask]) {
-        // The heuristic title is on screen the moment this lands; Claude's
-        // replaces it through `tasks` when the summariser answers.
         rawTasks = read
-        if let id = selectedTabID { tasksByTab[id] = read }
-        // The fifth place the menu bar is told. The panel redraws off
-        // observation and the menu bar cannot — it is AppKit, and it holds the
-        // last reading it was handed. Without this the list up there moved on
-        // the activity stream and the fifteen-second token refresh, so an ask
-        // finishing quietly left the menu saying it was still going.
         refreshStatusItem()
-        guard summarisingAllowed else { return }
-        taskSummariser.refresh(read)
     }
 
     @ObservationIgnored private var lastTaskSignature: String?
-    /// One per tab, so a background read can skip an unchanged transcript the
-    /// same way the foreground one does. Without this the rotation would parse
-    /// a thirty-megabyte JSONL every time it came round to a quiet tab.
-    @ObservationIgnored private var backgroundSignatures: [UUID: String] = [:]
     /// Where the rotation is up to. One tab per tick, so ten sessions cost one
     /// `snapshot()` and one `stat` every two seconds between them — not ten.
     @ObservationIgnored private var backgroundCursor = 0
-
-    /// Draws a line under everything asked so far in this tab.
-    ///
-    /// The transcript is not touched: it belongs to the agent, and deleting
-    /// somebody's prompts out of Claude's history to tidy a panel would be the
-    /// worst kind of helpful.
-    public func clearTasks() {
-        guard let directory = selectedSession?.currentDirectory else { return }
-        // The newest task's own timestamp, not `now`: a prompt sent while the
-        // panel was open but not yet polled would otherwise survive the clear
-        // and reappear two seconds later.
-        let newest = rawTasks.map(\.askedAt).max() ?? Date()
-        cleared.clear(directory, at: max(newest, Date()))
-        clearedRevision += 1
-        // The menu bar shows the same list, so it has to see the line too —
-        // otherwise a clear tidies the panel and leaves everything you tidied
-        // still listed under the clock until the next poll.
-        refreshStatusItem()
-    }
-
-    /// Whether there is anything to clear, so the control can say so.
-    public var canClearTasks: Bool { !tasks.isEmpty }
+    @ObservationIgnored private var ticks = 0
 
     /// Opens a prefilled issue in the browser. No mail app, no address, no key
     /// in the binary — the repository is public and the report is a URL.
@@ -841,11 +623,6 @@ public final class OcarinaModel {
         selectedSession?.type(text)
     }
 
-    /// The bundled recipe with this id, which is where an install command lives.
-    public func recipe(_ id: String) -> Recipe? {
-        recipes.flatMap(\.items).first { $0.id == id }
-    }
-
     /// Starts an agent from the first-run board.
     ///
     /// Installed, it opens. Missing, it installs. One press either way, because
@@ -858,121 +635,20 @@ public final class OcarinaModel {
     /// typed into that program rather than at a prompt, and that is a bad way
     /// to find out this method exists.
     public func start(_ tool: AgentTool) {
-        let command: String
-        if AgentCatalog.isInstalled(tool) {
-            command = tool.executable
-        } else if let recipe = recipe(tool.id) {
-            command = recipe.command
-        } else {
-            // No recipe to install from. The drawer is the only honest answer:
-            // a plate that does nothing is worse than one that hands over.
-            isQuickActionsVisible = true
-            return
-        }
+        let command = AgentCatalog.isInstalled(tool) ? tool.executable : tool.install
         let tab = newTab()
         sessions[tab.id]?.runWhenReady(command)
     }
 
-    /// Starts Claude Code, for the strip that says a skill is waiting for one.
-    ///
-    /// Claude by name and not "an agent of your choosing". The strip appears
-    /// because somebody pressed Add with no agent running, and the useful
-    /// thing to hand them is the one press that fixes it — a picker at that
-    /// moment is another decision between them and the skill they already
-    /// chose. The other three are still on the landing screen and in the
-    /// drawer, and a skill installed for Claude is one `~/.claude/skills`
-    /// folder, not a commitment.
-    ///
-    /// It reuses the first-run board's own route, so an agent that is not
-    /// installed yet gets its recipe rather than a command not found.
-    public func startClaude() {
-        guard let claude = AgentCatalog.all.first(where: { $0.executable == "claude" }) else {
-            isQuickActionsVisible = true
-            return
-        }
-        start(claude)
-    }
-
-    /// What the tab in front of you is doing, for the rail across the top of
-    /// the terminal. Nil with nothing selected.
-    /// What the status card names under its headline.
-    ///
-    /// The task being worked on, or the last one the agent stopped on — so
-    /// the card still says what the tick refers to once the work is over,
-    /// rather than going blank at the moment it becomes worth reading.
-    public var selectedTaskTitle: String? {
-        tasks.last(where: { $0.state == .working })?.title ?? tasks.last?.title
-    }
+    /// Opens Claude Code, or installs it: the one press that fixes "no agent".
+    public func startClaude() { start(AgentCatalog.claude) }
 
     public var selectedActivity: TabActivity? {
         selectedTabID.flatMap { id in tabs.first { $0.id == id }?.activity }
     }
 
-    /// Whether anything is running anywhere in the window.
-    ///
-    /// Any tab, not the selected one, and that is the point of it. The mark
-    /// sits above a column listing every tab, so it answers the question you
-    /// have while you are looking at some *other* tab: is the thing I started
-    /// still going. Bound to the selected tab it would say nothing you could
-    /// not already see in the tab you were in.
-    ///
-    /// The selected tab answers through `reportedActivity`, which knows about
-    /// asks; the rest answer with what their terminal is doing, because no
-    /// transcript is read for a tab nobody is looking at. So a background
-    /// agent sitting at its prompt can still light the mark, and the tab in
-    /// front of you — the one you would check — cannot.
-    public var isAnythingRunning: Bool {
-        if reportedActivity?.isRunning == true { return true }
-        return tabs.contains { $0.id != selectedTabID && $0.activity.isRunning }
-    }
-
-    /// What the selected tab is doing, as the menu bar and the mark report it.
-    ///
-    /// `.running` off the terminal means "this program drew something in the
-    /// last two and a half seconds". For a compiler that is exactly right. For
-    /// an agent it is not the same claim at all: Claude sitting at its prompt
-    /// with a cursor blinking in it repaints forever, so a terminal left open
-    /// on an agent that has been waiting on you since lunch reported itself as
-    /// working, and the menu bar said so.
-    ///
-    /// For a tab with a conversation in it the answer comes from the
-    /// conversation. An ask that has not been answered yet is work in
-    /// progress; anything else is not, however busy the screen looks. A
-    /// failure still carries: an agent that exited non-zero is worth saying
-    /// out loud whatever the transcript ends on.
-    public var reportedActivity: TabActivity? {
-        guard let activity = selectedActivity else { return nil }
-        // `rawTasks`, not `tasks`: drawing a line under the list is a way of
-        // tidying what you are reading, not a claim that the agent stopped.
-        return Self.reported(
-            activity,
-            isConversation: selectedTab?.isConversation == true,
-            tasks: rawTasks,
-            hasRung: selectedTab?.needsAttention == true
-        )
-    }
-
-    /// The rule on its own, so it can be checked without a pty.
-    ///
-    /// `hasRung` outranks everything but a failure, and it is the only input
-    /// here that does not come from watching the program — it comes from the
-    /// program *asking*. An agent that has stopped to get a decision out of you
-    /// is not making progress, however busy the screen looks, and it is not
-    /// finished either. A non-zero exit still wins: something that has already
-    /// stopped badly is not waiting on you, and the number is worth more than
-    /// the ring.
-    static func reported(
-        _ activity: TabActivity,
-        isConversation: Bool,
-        tasks: [AgentTask],
-        hasRung: Bool = false
-    ) -> TabActivity {
-        if case .failed = activity { return activity }
-        if hasRung { return .needsYou }
-        guard isConversation else { return activity }
-        if tasks.contains(where: { $0.state == .working }) { return .running }
-        return tasks.isEmpty ? .idle : .succeeded
-    }
+    /// What the menu bar says: the same thing the tab's own dot says.
+    public var reportedActivity: TabActivity? { selectedTab?.displayActivity }
 
     /// A tab rang. Recorded on the tab, not on the session, because the
     /// question it answers — "which of these wants me" — is one you ask of the
@@ -1005,40 +681,30 @@ public final class OcarinaModel {
         return code
     }
 
-    /// Hands the failure to whichever agent is installed. With none installed
-    /// the drawer opens instead — the answer to "explain this" is then
-    /// "install something that can", which is a question this app can also
-    /// answer.
+    /// Hands the failure to whichever agent is installed, or installs one.
     public func explainLastFailure() {
         guard let session = selectedSession else { return }
         guard let command = ErrorHelp.command(explaining: session.recentOutput()) else {
-            isQuickActionsVisible = true
-            return
+            return startClaude()
         }
         typeAtPrompt(command)
     }
 
     public init(
         namingService: TabNamingService = TabNamingService(),
-        sleepGuard: SleepGuard = SleepGuard(),
-        themes: ThemeStore = ThemeStore()
+        sleepGuard: SleepGuard? = nil,
+        defaults: UserDefaults = .standard,
+        notes: ChatNotes = ChatNotes(),
+        sessionStore: SessionStore = SessionStore()
     ) {
+        self.defaults = defaults
+        self.preferences = Preferences(defaults: defaults)
+        self.sessionStore = sessionStore
+        self.notes = notes
+        self.voice = VoiceInput(defaults: defaults)
         self.namingService = namingService
-        self.sleepGuard = sleepGuard
-        self.themes = themes
+        self.sleepGuard = sleepGuard ?? SleepGuard(defaults: defaults)
         observeTitleChanges()
-    }
-
-    /// Restyles every open terminal. Chrome follows on its own because the
-    /// views read the theme from the environment; the emulator does not, so it
-    /// is told.
-    public func applyThemeToSessions() {
-        for session in sessions.values {
-            session.apply(themes.theme)
-        }
-        // The menu bar is outside the environment the theme reaches through,
-        // and the words up there are the theme's. Told, like the emulator is.
-        refreshStatusItem()
     }
 
 
@@ -1048,9 +714,69 @@ public final class OcarinaModel {
         selectedTabID.flatMap { sessions[$0] }
     }
 
+    // MARK: - Speaking
+
+    /// The tab that was in front when the speaking began. The words go there,
+    /// whatever is in front by the time they are ready.
+    @ObservationIgnored private var voiceTarget: (id: UUID, isAgent: Bool)?
+    @ObservationIgnored private var voiceKeys: Any?
+
+    public func startVoice() {
+        guard let tab = selectedTab, let session = selectedSession, !voice.isBusy else { return }
+        voiceTarget = (tab.id, isAgentSelected)
+        // Asked for from the menu or the keyboard, it has to be seen to work.
+        preferences.showsVoice = true
+        listenForVoiceKeys()
+        let context = Self.spokenNames(tabs: tabs, folder: session.currentDirectory)
+        Task { await voice.start(context: context) }
+    }
+
+    /// To an agent, sent. To a shell, typed and left at the prompt: a misheard
+    /// sentence must not run as a command.
+    public func sendVoice() {
+        guard let target = voiceTarget else { return }
+        Task {
+            guard let said = await voice.finish(), let session = sessions[target.id] else { return }
+            session.type(said)
+            guard target.isAgent else { return }
+            // On its own, or the agent takes it for part of a paste.
+            try? await Task.sleep(for: .milliseconds(150))
+            session.send(text: "\r")
+        }
+    }
+
+    /// Return and Escape belong to the voice bar while it is listening.
+    private func listenForVoiceKeys() {
+        guard voiceKeys == nil else { return }
+        voiceKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let code = event.keyCode
+            let isTaken = MainActor.assumeIsolated { self?.voiceTook(key: code) ?? false }
+            return isTaken ? nil : event
+        }
+    }
+
+    private func voiceTook(key: UInt16) -> Bool {
+        guard voice.isBusy else { return false }
+        switch key {
+        case 36, 76: if voice.phase == .listening { sendVoice() }
+        case 53: voice.cancel()
+        default: return false
+        }
+        return true
+    }
+
+    /// Names a recogniser would not otherwise know.
+    static func spokenNames(tabs: [TabItem], folder: URL) -> [String] {
+        let files = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { !$0.hasPrefix(".") }.sorted().prefix(40)
+        let known = ["Claude", "Claude Code", "Codex", "Gemini", "Ocarina", "Figma", "GitHub", "npm", "README"]
+        var seen = Set<String>()
+        return (known + tabs.flatMap { [$0.project, $0.title].compactMap { $0 } } + files)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
     // MARK: - Tabs
 
-    @discardableResult
     /// A new tab opens where the last one was.
     ///
     /// It used to open in the home directory, which is what a shell does with
@@ -1068,15 +794,14 @@ public final class OcarinaModel {
     /// `currentDirectory` rather than `workingDirectory`: the first is where
     /// the tab is *now*, which is where you have `cd`-ed to, and the second is
     /// only where it started.
-    public func newTab(workingDirectory: URL? = nil) -> TabItem {
+    @discardableResult
+    public func newTab(workingDirectory: URL? = nil, selecting: Bool = true) -> TabItem {
         let inherited = workingDirectory ?? selectedSession?.currentDirectory
         let session = TerminalSession(workingDirectory: inherited)
         session.onInput = { [weak self] in self?.noteUserInput() }
         session.onDragStateChange = { [weak self] isOver in self?.isDropTarget = isOver }
         session.onBell = { [weak self] in self?.noteBell(from: session.id) }
-        // Styled before it is ever shown, so a new tab never flashes the
-        // default palette on its way to the chosen one.
-        session.apply(themes.theme)
+        session.apply(.dark)
         sessions[session.id] = session
 
         // Before any activity, a tab is named for where it is.
@@ -1092,8 +817,10 @@ public final class OcarinaModel {
         tab.project = ProjectLocator.projectName(for: directory)
         tabs.append(tab)
         renumberProjects()
-        selectedTabID = tab.id
-        noteVisit(tab.id)
+        if selecting {
+            selectedTabID = tab.id
+            noteVisit(tab.id)
+        }
 
         if let monitor = session.monitor {
             Task { await namingService.attach(monitor) }
@@ -1102,7 +829,7 @@ public final class OcarinaModel {
         // terminal is what decides whether the sidebar offers skills, and two
         // seconds of a row that should be there and is not reads as a feature
         // that does not work.
-        refreshTasks()
+        if selecting { refreshTasks() }
         return tab
     }
 
@@ -1126,8 +853,7 @@ public final class OcarinaModel {
             // Back to the tab you came from, not the one next to it in the
             // column. The column is ordered by when a session was made and the
             // two you are moving between are rarely neighbours in it — closing
-            // the one you just opened should put you back where you were, which
-            // is the whole reason `visitOrder` is kept.
+            // the one you just opened should put you back where you were.
             let previous = visitOrder.first { candidate in
                 candidate != id && surviving.contains { $0.id == candidate }
             }
@@ -1157,44 +883,19 @@ public final class OcarinaModel {
             lastTaskSignature = nil
         }
         refreshStatusItem()
+        saveSession()
     }
 
-    // MARK: - Moving between sessions
-
-    /// The order sessions were last looked at, most recent first.
-    ///
-    /// Not the sidebar's order, and that is the point of keeping it. The
-    /// column is ordered by when a session was *made*, which is the right
-    /// order to read a list in and the wrong one to search it in: with ten
-    /// open, the two you are actually moving between are almost never
-    /// neighbours in the column. The palette opens on this instead, so an
-    /// empty query already has the tab you want at the top.
-    ///
-    /// Ids rather than tabs, so a closed session leaves nothing behind to keep
-    /// alive; `byRecency` reconciles against the live list on the way out.
+    /// Tabs in the order they were last looked at, so closing one goes back to
+    /// the one before it.
     @ObservationIgnored private var visitOrder: [UUID] = []
-
-    /// Every open session, most recently looked at first.
-    ///
-    /// Anything the visit order has not heard of goes on the end in the
-    /// column's own order — a session made and never left is still a session,
-    /// and dropping it would make the palette's list shorter than the sidebar.
-    public var tabsByRecency: [TabItem] {
-        var seen = Set<UUID>()
-        var out: [TabItem] = []
-        for id in visitOrder {
-            guard let tab = tabs.first(where: { $0.id == id }), seen.insert(id).inserted
-            else { continue }
-            out.append(tab)
-        }
-        out.append(contentsOf: tabs.filter { !seen.contains($0.id) })
-        return out
-    }
 
     private func noteVisit(_ id: UUID) {
         visitOrder.removeAll { $0 == id }
         visitOrder.insert(id, at: 0)
     }
+
+    // MARK: - Moving between sessions
 
     /// The next session down the column, wrapping at the end.
     ///
@@ -1282,12 +983,26 @@ public final class OcarinaModel {
         skills.refresh()
         let firstLaunch = !defaults.bool(forKey: Self.hasLaunchedKey)
         defaults.set(true, forKey: Self.hasLaunchedKey)
-        if tabs.isEmpty,
+        let saved = sessionStore.load()
+        if tabs.isEmpty { restore(saved) }
+        if tabs.allSatisfy({ $0.isPinned }), !(preferences.restoresSession && !tabs.isEmpty),
            Self.opensTabAtLaunch(isFirstLaunch: firstLaunch, installed: AgentCatalog.installedIDs()) {
             newTab()
         }
+        isRecordingSession = true
+        refreshStyles()
         startWatchingTasks()
         startWatchingUsage()
+        // The autosave follows every change; this catches the last few seconds.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.saveScreens()
+                self?.saveSession(isQuitting: true)
+                self?.sleepGuard.stop()
+            }
+        }
     }
 
     /// A hand-typed name wins and stops automatic naming for that tab.
@@ -1298,6 +1013,7 @@ public final class OcarinaModel {
         tab.generatedTitle = trimmed
         tab.isManuallyNamed = true
         Task { await namingService.setManualTitle(trimmed, for: id) }
+        saveSession()
     }
 
     public func resumeAutomaticNaming(for id: UUID) {
@@ -1331,8 +1047,14 @@ public final class OcarinaModel {
         if let directory = context.workingDirectory {
             sessions[context.tabID]?.observedDirectory = directory
         }
-        tab.generatedTitle = context.displayTitle
         tab.activeTask = context.activeTask
+        // A restored tab keeps the name it had until something better turns up:
+        // its conversation has not been reopened yet.
+        if context.isNamedForWork || tab.restoredTitle == nil {
+            tab.generatedTitle = context.displayTitle
+            tab.isNamedForWork = context.isNamedForWork
+            tab.restoredTitle = nil
+        }
         tab.isConversation = context.contextSource == .llmSession
         tab.subtitle = context.subtitle
         tab.processName = context.processName
@@ -1353,9 +1075,243 @@ public final class OcarinaModel {
             notifier.say(moment, about: tab.title, id: tab.id)
         }
         tab.isManuallyNamed = !context.isAutoNamingEnabled
+        saveSession()
         // The menu bar's whole subject. This is the only place the activity
         // changes, so it is the only place that has to say so.
         refreshStatusItem()
+    }
+
+    // MARK: - Pinning
+
+    /// Pinned tabs sit together at the front, in the order they were pinned.
+    public func setPinned(_ isPinned: Bool, for id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }), tab.isPinned != isPinned else { return }
+        move(id, toPinned: isPinned, at: isPinned ? .max : 0)
+    }
+
+    /// Puts a tab at a place among the pinned tabs or among the rest, counted
+    /// without itself.
+    public func move(_ id: UUID, toPinned isPinned: Bool, at index: Int) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        var reordered = tabs.filter { $0.id != id }
+        let pinned = reordered.filter(\.isPinned).count
+        let place = isPinned
+            ? min(max(index, 0), pinned)
+            : pinned + min(max(index, 0), reordered.count - pinned)
+        tab.isPinned = isPinned
+        reordered.insert(tab, at: place)
+        tabs = reordered
+        renumberProjects()
+        saveSession()
+    }
+
+    /// One place along within its own group, for the menu.
+    public func shift(_ id: UUID, by offset: Int) {
+        guard canShift(id, by: offset), let tab = tabs.first(where: { $0.id == id }),
+              let place = tabs.filter({ $0.isPinned == tab.isPinned }).firstIndex(where: { $0.id == id })
+        else { return }
+        move(id, toPinned: tab.isPinned, at: place + offset)
+    }
+
+    public func canShift(_ id: UUID, by offset: Int) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        let group = tabs.filter { $0.isPinned == tab.isPinned }
+        guard let place = group.firstIndex(where: { $0.id == id }) else { return false }
+        return group.indices.contains(place + offset)
+    }
+
+    // MARK: - Icons
+
+    /// Nil goes back to the automatic one.
+    public func setIcon(_ symbol: String?, for id: UUID) {
+        tabs.first { $0.id == id }?.chosenIcon = symbol
+        saveSession()
+    }
+
+    /// Gives each conversation the icon Claude picked for its title, and asks
+    /// about the ones it has not seen. Asking waits for the first keystroke,
+    /// for the reason in `stylingAllowed`.
+    private func refreshStyles() {
+        let named = tabs.filter { $0.isNamedForWork && ($0.isConversation || $0.conversation != nil) }
+        for tab in tabs {
+            let style = named.contains { $0.id == tab.id } ? stylist.style(for: tab.generatedTitle) : nil
+            if tab.style != style { tab.style = style }
+        }
+        if stylingAllowed { stylist.request(named.map(\.generatedTitle)) }
+    }
+
+    // MARK: - Notes
+
+    /// Files the notes for the chat in front, or nil when there isn't one.
+    public var selectedChat: String? {
+        guard isAgentSelected, let tab = selectedTab else { return nil }
+        return Self.chat(for: tab)
+    }
+
+    static func chat(for tab: TabItem) -> String {
+        if let conversation = tab.conversation { return conversation.id }
+        let agent = agentPrefixes.first { tab.processName?.lowercased().hasPrefix($0) == true }
+        return "tab-\(tab.noteID)-\(agent ?? "chat")"
+    }
+
+    /// The last thing asked in this chat, in the words it was asked in.
+    public var lastAsk: String? { rawTasks.last?.prompt }
+
+    /// Saves what is selected in the terminal as a note on this chat.
+    public func saveSelectionToNotes() {
+        guard let chat = selectedChat, let text = selectedSession?.selectedText else { return }
+        notes.add(text, as: .note, to: chat)
+        preferences.showsNotes = true
+    }
+
+    public func showSettings() { settingsWindow.show(self) }
+
+    // MARK: - The session, between launches
+
+    /// Off until launch has finished with the saved session, or the first tab
+    /// opened would overwrite the list before it was read.
+    @ObservationIgnored private var isRecordingSession = false
+    @ObservationIgnored private var lastSaved: SavedSession?
+    /// Last time's tabs, when launch did not open them.
+    public private(set) var hasUnopenedSession = false
+    @ObservationIgnored private var unopened = SavedSession()
+
+    /// Reopens what launch left closed.
+    public func reopenLastSession() {
+        guard hasUnopenedSession else { return }
+        let session = unopened
+        unopened = SavedSession()
+        hasUnopenedSession = false
+        open(session)
+    }
+
+    private func restore(_ saved: SavedSession) {
+        // A crash or a power cut is not a quit. Nobody chose to put those tabs
+        // away, so they come back whatever launch is set to do.
+        guard !preferences.restoresSession && saved.endedCleanly else { return open(saved) }
+        // Pinned tabs come back whatever launch is set to do.
+        open(SavedSession(tabs: saved.tabs.filter(\.isPinned)))
+        unopened = SavedSession(tabs: saved.tabs.filter { !$0.isPinned })
+        hasUnopenedSession = !unopened.tabs.isEmpty
+    }
+
+    private func open(_ session: SavedSession) {
+        let opened = session.tabs.map(reopen)
+        guard !opened.isEmpty else { return }
+        let front = session.selected.flatMap { opened.indices.contains($0) ? opened[$0] : nil }
+        selectTab((front ?? opened[0]).id)
+    }
+
+    private func reopen(_ saved: SavedSession.Tab) -> TabItem {
+        let conversation = saved.conversation.flatMap { found in
+            LiveClaudeSession.canResume(
+                id: found.id, directory: URL(fileURLWithPath: found.directory, isDirectory: true)
+            ) ? found : nil
+        }
+        // From the conversation's own folder, which is where it resumes.
+        let directory = URL(
+            fileURLWithPath: conversation?.directory ?? saved.directory, isDirectory: true
+        )
+        let exists = (try? directory.checkResourceIsReachable()) == true
+        let tab = newTab(
+            workingDirectory: exists ? directory : FileManager.default.homeDirectoryForCurrentUser,
+            selecting: false
+        )
+        tab.noteID = saved.noteID
+        if conversation == nil, let screen = sessionStore.screen(for: saved.noteID) {
+            sessions[tab.id]?.showEarlier(screen.text, from: screen.savedAt)
+        }
+        tab.conversation = exists ? conversation : nil
+        tab.awaitsResume = tab.conversation != nil
+        if let name = saved.name {
+            rename(tab.id, to: name)
+        } else if tab.awaitsResume, let title = saved.title {
+            tab.generatedTitle = title
+            tab.isNamedForWork = true
+            tab.restoredTitle = title
+        }
+        tab.chosenIcon = saved.icon
+        if saved.isPinned { setPinned(true, for: tab.id) }
+        return tab
+    }
+
+    /// Picks the conversation up again, the first time its tab is in front.
+    /// Resuming every tab at launch would start a dozen agents at once.
+    private func resumeSelectedConversation() {
+        guard let tab = selectedTab, tab.awaitsResume, let conversation = tab.conversation
+        else { return }
+        tab.awaitsResume = false
+        tab.resumingUntil = Date().addingTimeInterval(30)
+        sessions[tab.id]?.runWhenReady("claude --resume \(conversation.id)", quietly: true)
+    }
+
+    /// Keeps the tab's conversation in step with what is running in it.
+    private func noteConversation(_ snapshot: TerminalSessionSnapshot, in id: UUID) {
+        guard let tab = tabs.first(where: { $0.id == id }),
+              let process = snapshot.foregroundProcessName?.lowercased()
+        else { return }
+
+        guard process == "claude" else {
+            if tab.awaitsResume || (tab.resumingUntil ?? .distantPast) > Date() { return }
+            tab.conversation = nil
+            tab.conversationProcess = nil
+            // It never came back, so the tab is only a shell in a folder.
+            tab.restoredTitle = nil
+            return saveSession()
+        }
+
+        guard let live = LiveClaudeSession.read(processID: snapshot.foregroundProcessID) else {
+            // Not readable this time. The same process is still in the same
+            // conversation; a different one is not known to be.
+            if tab.conversationProcess != snapshot.foregroundProcessID, tab.resumingUntil == nil {
+                tab.conversation = nil
+            }
+            return
+        }
+        tab.resumingUntil = nil
+        tab.conversationProcess = live.processID
+        guard tab.conversation?.id != live.id else { return }
+        let before = Self.chat(for: tab)
+        let wasUnfiled = tab.conversation == nil
+        tab.conversation = SavedSession.Conversation(id: live.id, directory: live.directory.path)
+        if wasUnfiled { notes.move(from: before, to: live.id) }
+        saveSession()
+    }
+
+    /// Writes down what is on each plain terminal that has drawn something since
+    /// last time. A conversation keeps its own history.
+    private func saveScreens() {
+        guard isRecordingSession else { return }
+        for tab in tabs where tab.conversation == nil {
+            guard let terminal = sessions[tab.id], terminal.hasUnsavedOutput,
+                  !terminal.isAsRestored else { continue }
+            terminal.hasUnsavedOutput = false
+            sessionStore.saveScreen(terminal.screenText, for: tab.noteID)
+        }
+    }
+
+    /// Writes the open tabs down, when they have changed.
+    private func saveSession(isQuitting: Bool = false) {
+        guard isRecordingSession else { return }
+        var session = SavedSession(
+            tabs: tabs.compactMap { tab in
+                guard let terminal = sessions[tab.id] else { return nil }
+                return SavedSession.Tab(
+                    directory: terminal.currentDirectory.path,
+                    name: tab.isManuallyNamed ? tab.generatedTitle : nil,
+                    title: tab.isNamedForWork ? tab.generatedTitle : nil,
+                    isPinned: tab.isPinned,
+                    icon: tab.chosenIcon,
+                    conversation: tab.conversation,
+                    noteID: tab.noteID
+                )
+            },
+            selected: selectedTabID.flatMap { id in tabs.firstIndex { $0.id == id } }
+        )
+        session.endedCleanly = isQuitting
+        guard session != lastSaved else { return }
+        lastSaved = session
+        sessionStore.save(session, keeping: unopened.tabs)
     }
 
     deinit {

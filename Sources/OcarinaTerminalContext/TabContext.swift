@@ -68,6 +68,9 @@ public struct TabContext: Sendable, Equatable {
         manualTitle ?? generatedTitle ?? fallbackTitle
     }
 
+    /// Whether the title says what the tab is for, rather than where it is.
+    public var isNamedForWork: Bool { manualTitle != nil || generatedTitle != nil }
+
     /// What the tab strip calls the project, or nil when this tab is not in
     /// one. Humanized here so every caller shows the same words.
     public var projectTitle: String? {
@@ -105,6 +108,16 @@ public struct TabContext: Sendable, Equatable {
         // confidence of whatever was current before the manual rename.
         contextConfidence = 0
         contextSource = .shell
+        continuityID = nil
+        lastContextUpdate = .distantPast
+    }
+
+    /// Forgets the automatic title, so the tab goes back to its folder's name.
+    mutating func releaseGeneratedTitle() {
+        generatedTitle = nil
+        activeTask = nil
+        contextSource = .shell
+        contextConfidence = 0
         continuityID = nil
         lastContextUpdate = .distantPast
     }

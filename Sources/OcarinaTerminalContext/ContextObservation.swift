@@ -21,6 +21,10 @@ public struct ContextObservation: Sendable, Equatable {
     /// changing its mind, not two rivals competing for the tab.
     public var continuityID: String?
 
+    /// The conversation is known rather than inferred: the agent's own process
+    /// says which one it is in. See `LiveClaudeSession`.
+    public var isCertain = false
+
     public init(
         title: String,
         activeTask: String? = nil,

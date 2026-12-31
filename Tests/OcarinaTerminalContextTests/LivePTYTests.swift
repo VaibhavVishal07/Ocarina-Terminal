@@ -113,10 +113,15 @@ struct LivePTYTests {
         let pty = try makePTY(command: "cd \(directory.path) && exec python3 generate_report.py")
         defer { pty.terminate() }
         let monitor = TerminalSessionMonitor(ptyDescriptor: pty.primaryDescriptor, shellName: "zsh")
-        let snapshot = try #require(
+        var snapshot = try #require(
             await waitForForegroundProcess(monitor: monitor, named: "generate_report")
         )
 
+        // A command that has only just started does not name a tab.
+        let early = await TabContextCoordinator.standard().refresh(snapshot)
+        #expect(early.displayTitle != "Generate Report")
+
+        snapshot.foregroundProcessStartTime = Date().addingTimeInterval(-10)
         let context = await TabContextCoordinator.standard().refresh(snapshot)
         #expect(context.displayTitle == "Generate Report")
     }

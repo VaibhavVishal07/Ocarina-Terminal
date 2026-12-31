@@ -69,14 +69,30 @@ public struct AgentTaskSource: Sendable {
     public func tasks(
         for directory: URL,
         startedAt: Date? = nil,
+        processID: Int32? = nil,
         agentInForeground: Bool = true,
         limit: Int = 50
     ) -> [AgentTask] {
-        let folder = root.appendingPathComponent(Self.slug(for: directory), isDirectory: true)
-        guard let transcript = JSONLReader.session(
-            in: folder, startedAt: startedAt, allowingResumed: agentInForeground
+        guard let transcript = transcript(
+            for: directory, startedAt: startedAt,
+            processID: processID, agentInForeground: agentInForeground
         ) else { return [] }
         return Self.tasks(inTranscript: transcript, limit: limit)
+    }
+
+    /// The conversation the process says it is in, and failing that the one its
+    /// start time points to. See `LiveClaudeSession`.
+    private func transcript(
+        for directory: URL, startedAt: Date?, processID: Int32?, agentInForeground: Bool
+    ) -> URL? {
+        let home = root.deletingLastPathComponent()
+        if agentInForeground, let live = LiveClaudeSession.read(processID: processID, root: home) {
+            return live.existingTranscript(root: home)
+        }
+        let folder = root.appendingPathComponent(Self.slug(for: directory), isDirectory: true)
+        return JSONLReader.session(
+            in: folder, startedAt: startedAt, allowingResumed: agentInForeground
+        )
     }
 
     /// The binaries whose transcripts this reads.
@@ -101,11 +117,12 @@ public struct AgentTaskSource: Sendable {
     public func signature(
         for directory: URL,
         startedAt: Date? = nil,
+        processID: Int32? = nil,
         agentInForeground: Bool = true
     ) -> String? {
-        let folder = root.appendingPathComponent(Self.slug(for: directory), isDirectory: true)
-        guard let transcript = JSONLReader.session(
-                  in: folder, startedAt: startedAt, allowingResumed: agentInForeground
+        guard let transcript = transcript(
+                  for: directory, startedAt: startedAt,
+                  processID: processID, agentInForeground: agentInForeground
               ),
               let values = try? transcript.resourceValues(
                   forKeys: [.fileSizeKey, .contentModificationDateKey]

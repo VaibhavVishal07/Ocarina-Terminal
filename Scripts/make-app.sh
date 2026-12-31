@@ -63,16 +63,18 @@ if [ "$ARCHS" = "universal" ]; then
   # lipo produce the same file without going near it.
   swift build -c "$CONFIG" --triple arm64-apple-macosx >/dev/null
   swift build -c "$CONFIG" --triple x86_64-apple-macosx >/dev/null
-  PRODUCTS=".build/arm64-apple-macosx/$CONFIG"
+  # Asked for, not spelled out: Swift 6.4 moved the products, and a path written
+  # here went on packaging the last binary the old toolchain had left there.
+  PRODUCTS="$(swift build -c "$CONFIG" --triple arm64-apple-macosx --show-bin-path)"
+  INTEL="$(swift build -c "$CONFIG" --triple x86_64-apple-macosx --show-bin-path)"
+  [ "$PRODUCTS" != "$INTEL" ] || { echo "both architectures build to $PRODUCTS"; exit 1; }
   BIN="$(mktemp -d)/Ocarina"
-  lipo -create "$PRODUCTS/Ocarina" ".build/x86_64-apple-macosx/$CONFIG/Ocarina" \
+  lipo -create "$PRODUCTS/Ocarina" "$INTEL/Ocarina" \
     -output "$BIN"
 else
   swift build -c "$CONFIG" >/dev/null
-  # The explicit triple, not `.build/$CONFIG`: that is a symlink to whichever
-  # architecture was built last, so a preceding cross-compile would otherwise
-  # be packaged as if it were this machine's.
-  PRODUCTS=".build/$(uname -m)-apple-macosx/$CONFIG"
+  # Asked for rather than spelled out. See above.
+  PRODUCTS="$(swift build -c "$CONFIG" --show-bin-path)"
   BIN="$PRODUCTS/Ocarina"
 fi
 [ -x "$BIN" ] || { echo "no binary at $BIN"; exit 1; }
@@ -116,6 +118,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>So you can speak instead of typing. The sound stays on this Mac.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>To turn what you say into words, on this Mac.</string>
 </dict>
 </plist>
 PLIST

@@ -66,6 +66,8 @@ public actor TabContextCoordinator {
             }
         }
 
+        expire(&context, seeing: best, in: session)
+
         if let best {
             engine.apply(best, to: &context, at: now)
         }
@@ -100,6 +102,41 @@ public actor TabContextCoordinator {
 
         contexts[session.tabID] = context
         return context
+    }
+
+    /// Lets go of a title once what it named is over.
+    ///
+    /// The engine never demotes a title, which is right while the thing it
+    /// names is still there: a tab called "Fix Checkout Page" keeps the name
+    /// when the agent drops back to a prompt. It is wrong once you are doing
+    /// something else in that tab.
+    private func expire(
+        _ context: inout TabContext,
+        seeing best: ContextObservation?,
+        in session: TerminalSessionSnapshot
+    ) {
+        guard context.isAutoNamingEnabled, let title = context.generatedTitle,
+              let process = session.foregroundProcessName?.lowercased()
+        else { return }
+        let atPrompt = GenericProcessContextProvider.shellNames.contains(process)
+
+        switch context.contextSource {
+        case .foregroundCommand:
+            // The command has finished, or a different one is running.
+            if atPrompt || best.map({ !TitleFormatter.isEquivalent($0.title, title) }) ?? false {
+                context.releaseGeneratedTitle()
+            }
+        case .llmSession:
+            // The agent has gone, and you have moved to another project or
+            // started a program that has a name of its own.
+            let hasMoved = atPrompt && session.workingDirectory != nil
+                && session.projectRoot != context.projectRoot
+            if hasMoved || best?.source == .foregroundCommand {
+                context.releaseGeneratedTitle()
+            }
+        case .shell, .project, .manual:
+            break
+        }
     }
 
     /// The first provider with an opinion on whether this tab is working.

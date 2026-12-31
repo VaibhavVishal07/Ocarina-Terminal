@@ -58,33 +58,3 @@ struct TabIconTests {
         #expect(drawn.allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil })
     }
 }
-
-@Suite("Tab titles")
-@MainActor
-struct TabTitleTests {
-
-    @Test("A short title is left alone")
-    func shortTitleUntouched() {
-        #expect("Build the parser".ellipsised(to: 24) == "Build the parser")
-        // Exactly at the cap is not over it.
-        #expect(String(repeating: "a", count: 24).ellipsised(to: 24).count == 24)
-    }
-
-    @Test("A long title is cut with an ellipsis")
-    func longTitleIsCut() {
-        let long = "Refactoring the terminal naming subsystem"
-        let cut = long.ellipsised(to: 24)
-
-        #expect(cut.hasSuffix("…"))
-        // The ellipsis counts toward the cap: nothing renders wider than 24.
-        #expect(cut.count == 24)
-        #expect(long.hasPrefix(String(cut.dropLast())))
-    }
-
-    @Test("A cut does not leave a dangling space before the ellipsis")
-    func noDanglingSpace() {
-        // "Generate the report now" cut at 24 would land mid-space.
-        let cut = "Deploying to staging now please".ellipsised(to: 24)
-        #expect(!cut.dropLast().hasSuffix(" "))
-    }
-}

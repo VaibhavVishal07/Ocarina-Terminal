@@ -26,8 +26,15 @@ struct ActivityTests {
 
     @Test("Shell integration drives running, finished and failed")
     func integrationDrivesActivity() async throws {
-        let (monitor, cleanup) = try makeMonitor()
-        defer { cleanup() }
+        let pty = try PTYProcess(executable: "/bin/sh", arguments: [], onOutput: { _ in })
+        defer { pty.terminate() }
+        let monitor = TerminalSessionMonitor(ptyDescriptor: pty.primaryDescriptor, shellName: "sh")
+        for _ in 0..<liveProcessPollAttempts {
+            // Any name will not do: until it has exec'd, the child still goes by
+            // the name of the process that forked it, which is no shell.
+            if await monitor.snapshot().activity == .idle { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
 
         await monitor.ingest(Array("\u{1B}]133;C\u{07}".utf8))
         #expect(await monitor.snapshot().activity == .running)
@@ -40,6 +47,15 @@ struct ActivityTests {
 
         await monitor.ingest(Array("\u{1B}]133;D;127\u{07}".utf8))
         #expect(await monitor.snapshot().activity == .failed(exitCode: 127))
+    }
+
+    @Test("A shell that has gone is not still working")
+    func endedShellStops() async throws {
+        // `exit` is a command that starts and never reports finishing.
+        let (monitor, cleanup) = try makeMonitor()
+        defer { cleanup() }
+        await monitor.ingest(Array("\u{1B}]133;C\u{07}".utf8))
+        #expect(await monitor.snapshot().activity == .idle)
     }
 
     @Test("A busy terminal is detected even without shell integration")

@@ -38,6 +38,10 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
     /// The program rang. See `TabActivity.needsYou`.
     public var onBell: (() -> Void)?
 
+    /// Whether the pending command is the app's doing rather than a press.
+    private var pendingIsQuiet = false
+    private var lastDrawn: Date?
+
     /// A command waiting for the shell to be ready for it. See `runWhenReady`.
     private var pendingCommand: String?
     private var settleTask: Task<Void, Never>?
@@ -56,14 +60,10 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
         // same door as everything else typed here rather than round the back.
         terminalView.onDropText = { [weak self] text in
             self?.type(text)
-            self?.onInput?()
         }
         terminalView.onDragStateChange = { [weak self] isOver in
             self?.onDragStateChange?(isOver)
         }
-        // Let the window's glass show through; the bed behind it in
-        // OcarinaWindowView keeps text legible.
-        terminalView.nativeBackgroundColor = .clear
         start(workingDirectory: workingDirectory)
     }
 
@@ -168,6 +168,8 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
         terminalView.feed(text: "\u{1b}[H\u{1b}[2J")
         terminalView.getTerminal().clearScrollback()
         send(text: "\u{0C}")
+        hasUnsavedOutput = true
+        isAsRestored = false
     }
 
     public func close() {
@@ -179,7 +181,9 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
 
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
         pty?.write(Array(data))
-        onInput?()
+        // The emulator answers a program's questions through here as well, and
+        // an agent asks several on the way up. Only a key is somebody typing.
+        if NSApp?.currentEvent?.type == .keyDown { noteInput() }
     }
 
     public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
@@ -225,44 +229,30 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
 
     // MARK: - Theme and text
 
-    /// Restyles the emulator. Applied to every open session when the theme
-    /// changes, so switching is live rather than something you relaunch for.
-    ///
-    /// The background stays clear whatever the theme says: the window is
-    /// non-opaque and the bed behind the text is drawn by `OcarinaWindowView`,
-    /// so painting it here would lay an opaque slab over the glass.
+    /// Dresses the emulator. The background stays clear: the pane behind the
+    /// text is glass, drawn by `OcarinaWindowView`.
     public func apply(_ theme: Theme) {
         let terminal = theme.terminal
-        terminalView.font = terminal.resolvedFont
-        // `text` and `palette`, not `foreground` and `ansi`: body text is
-        // white with a tinge of the theme rather than the theme's colour set
-        // as words. See `Theme.Terminal.textChroma`.
-        terminalView.nativeForegroundColor = terminal.text.nsColor
+        terminalView.font = terminal.font
+        terminalView.nativeForegroundColor = terminal.foreground.nsColor
         terminalView.nativeBackgroundColor = .clear
         terminalView.caretColor = terminal.cursor.nsColor
         terminalView.selectedTextBackgroundColor = terminal.selection.nsColor
-        terminalView.installColors(terminal.palette.map(\.swiftTermColor))
-
-        // The theme's caret, defaulting to a bar. SwiftTerm defaults to a
-        // filled cell, which is what a terminal has always done — but it sits
-        // *over* the character under it, so the thing you are about to edit is
-        // the one thing you cannot see. Every text field this user has ever
-        // typed into blinks a thin line, and that is the expectation worth
-        // matching, so it is the shape a theme gets by saying nothing.
-        //
-        // A theme that is about terminals rather than about a colour may want
-        // the block back, and Matrix does. See `Theme.Shape.Caret`.
-        terminalView.getTerminal().setCursorStyle(theme.shape.caret.swiftTermStyle)
+        terminalView.installColors(terminal.ansi.map(\.swiftTermColor))
+        // SwiftTerm starts with a filled cell, which hides the character you
+        // are about to edit. A thin line is what every text field uses.
+        terminalView.getTerminal().setCursorStyle(.blinkBar)
     }
 
     /// Types text at the prompt without running it.
     ///
-    /// Quick Actions and the paste inspector both end here, and neither presses
+    /// Skills and the paste inspector both end here, and neither presses
     /// Return. Seeing the command land and pressing Return yourself is the
     /// difference between a button that teaches you something and a button that
     /// does something you could not describe afterwards.
     public func type(_ text: String) {
         terminalView.send(txt: text)
+        noteInput()
     }
 
     /// Types a command and presses Return.
@@ -281,6 +271,7 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
         // Carriage return, not newline: this is what the Return key sends, and
         // the line discipline is what turns it into a newline.
         terminalView.send(txt: command + "\r")
+        noteInput()
     }
 
     /// Runs a command once the shell has finished starting.
@@ -291,10 +282,19 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
     /// profile is doing with stdin, or lost. There is no readiness signal from
     /// a pty, so the shell going quiet after it has drawn something is the
     /// closest thing to one.
-    public func runWhenReady(_ command: String) {
+    ///
+    /// `quietly` is for what the app starts by itself, such as resuming a
+    /// conversation: it is not counted as somebody using the terminal.
+    public func runWhenReady(_ command: String, quietly: Bool = false) {
         pendingCommand = command
+        pendingIsQuiet = quietly
         settleTask?.cancel()
         deadlineTask?.cancel()
+        // Already at a prompt: this tab has been open for a while.
+        if let lastDrawn, Date().timeIntervalSince(lastDrawn) > 1 {
+            flushPendingCommand()
+            return
+        }
         // A shell configured to print no prompt at all would never go quiet
         // *after* drawing, because it never draws. It still gets the command.
         deadlineTask = Task { @MainActor [weak self] in
@@ -303,8 +303,15 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
         }
     }
 
+    private func noteInput() {
+        isAsRestored = false
+        onInput?()
+    }
+
     /// The shell has put something on screen. Waits for it to stop.
     private func noteDrawn() {
+        lastDrawn = Date()
+        hasUnsavedOutput = true
         guard pendingCommand != nil else { return }
         settleTask?.cancel()
         settleTask = Task { @MainActor [weak self] in
@@ -323,7 +330,40 @@ public final class TerminalSession: NSObject, @preconcurrency TerminalViewDelega
         settleTask = nil
         deadlineTask?.cancel()
         deadlineTask = nil
-        run(command)
+        if pendingIsQuiet { send(text: command + "\r") } else { run(command) }
+    }
+
+    /// Drawn on since the screen was last written down.
+    public var hasUnsavedOutput = false
+    /// Showing last time's screen, with nothing done here since. Saving that
+    /// would only stack another "Restored from" on it.
+    public private(set) var isAsRestored = false
+
+    /// The scrollback and the screen as plain text, the last thousand lines.
+    var screenText: String {
+        let data = terminalView.getTerminal().getBufferAsData(kind: .normal)
+        var lines = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\0", with: " ")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        return lines.suffix(1000).joined(separator: "\n")
+    }
+
+    /// Puts last time's screen back above the new prompt, dimmed and dated so
+    /// it cannot be taken for something that has just run.
+    func showEarlier(_ text: String, from date: Date) {
+        isAsRestored = true
+        let printable = text.filter { $0 == "\n" || !$0.unicodeScalars.contains { $0.value < 32 || $0.value == 127 } }
+        let when = date.formatted(date: .abbreviated, time: .omitted) + ", " + ClockTime.string(from: date)
+        terminalView.feed(text: "\u{1b}[2m" + printable.replacingOccurrences(of: "\n", with: "\r\n")
+            + "\r\n\r\n[Restored from \(when)]\u{1b}[0m\r\n\r\n")
+    }
+
+    /// The selected text, or nil when nothing is selected.
+    public var selectedText: String? {
+        guard let text = terminalView.getSelection(), !text.isEmpty else { return nil }
+        return text
     }
 
     /// The visible screen, for handing a failure to an agent that can read it.

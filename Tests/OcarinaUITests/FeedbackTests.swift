@@ -59,7 +59,7 @@ struct FeedbackTests {
     @Test("An empty message opens nothing")
     @MainActor
     func emptyOpensNothing() {
-        let model = OcarinaModel()
+        let model = isolatedModel()
         model.isFeedbackVisible = true
         model.openFeedbackIssue("")
         #expect(!model.isFeedbackVisible)

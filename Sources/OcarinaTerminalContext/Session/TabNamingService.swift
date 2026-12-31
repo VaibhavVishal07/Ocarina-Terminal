@@ -95,6 +95,7 @@ public actor TabNamingService {
         let activity: TabActivity
         let processName: String?
         let projectTitle: String?
+        let source: ContextSource
     }
 
     private func publish(_ context: TabContext) {
@@ -103,7 +104,8 @@ public actor TabNamingService {
             subtitle: context.subtitle,
             activity: context.activity,
             processName: context.processName,
-            projectTitle: context.projectTitle
+            projectTitle: context.projectTitle,
+            source: context.contextSource
         )
         guard published[context.tabID] != latest else { return }
         published[context.tabID] = latest

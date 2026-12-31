@@ -32,16 +32,14 @@ public struct ClaudeTranscriptSource: LLMTranscriptSource {
             .appendingPathComponent("projects", isDirectory: true)
             .appendingPathComponent(Self.slug(for: directory), isDirectory: true)
 
-        guard let transcript = transcript(
-            in: projectDirectory,
-            startedAt: query.sessionStartedAt
-        ) else { return nil }
+        guard let transcript = transcript(in: projectDirectory, for: query) else { return nil }
 
         let prompts = prompts(in: transcript)
         guard !prompts.isEmpty else { return nil }
         return TranscriptReading(
             prompts: prompts,
-            sessionID: transcript.deletingPathExtension().lastPathComponent
+            sessionID: transcript.deletingPathExtension().lastPathComponent,
+            isCertain: LiveClaudeSession.read(processID: query.processID, root: root) != nil
         )
     }
 
@@ -57,10 +55,7 @@ public struct ClaudeTranscriptSource: LLMTranscriptSource {
         let projectDirectory = root
             .appendingPathComponent("projects", isDirectory: true)
             .appendingPathComponent(Self.slug(for: directory), isDirectory: true)
-        guard let transcript = JSONLReader.session(
-            in: projectDirectory,
-            startedAt: query.sessionStartedAt
-        ) else { return nil }
+        guard let transcript = transcript(in: projectDirectory, for: query) else { return nil }
 
         for line in JSONLReader.tailLines(of: transcript, maxBytes: 64 * 1024).reversed() {
             let endsTurn = line.contains(#""stop_reason":"end_turn""#)
@@ -78,8 +73,22 @@ public struct ClaudeTranscriptSource: LLMTranscriptSource {
     /// reading two different conversations.
     static var launchTolerance: TimeInterval { JSONLReader.launchTolerance }
 
-    private func transcript(in directory: URL, startedAt: Date?) -> URL? {
-        JSONLReader.session(in: directory, startedAt: startedAt)
+    /// The conversation this process says it is in, and failing that the one
+    /// its start time points to.
+    private func transcript(in directory: URL, for query: TranscriptQuery) -> URL? {
+        if let live = LiveClaudeSession.read(processID: query.processID, root: root) {
+            // Known and not written yet is an answer too: no prompt has been
+            // sent. Searching from here would find a neighbour's.
+            return live.existingTranscript(root: root)
+        }
+        return JSONLReader.session(in: directory, startedAt: query.sessionStartedAt)
+    }
+
+    public func conversationTitle(for query: TranscriptQuery) async -> ConversationTitle? {
+        guard let live = LiveClaudeSession.read(processID: query.processID, root: root),
+              let title = live.title
+        else { return nil }
+        return ConversationTitle(title: title, sessionID: live.id)
     }
 
     /// The prompts that open this conversation, oldest first.

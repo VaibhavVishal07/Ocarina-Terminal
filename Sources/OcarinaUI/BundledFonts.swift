@@ -1,23 +1,13 @@
 import AppKit
 import CoreText
 
-/// Makes the app's own typeface available to the app.
+/// Makes the terminal's typeface available to the app.
 ///
-/// Both faces ship with Ocarina rather than being looked up on the machine.
-/// Neither is a system face, so relying on the user having installed one means
-/// the app looks different depending on who opens it — and the fallback,
-/// whatever it happened to be, would never be the design. Two variable fonts,
-/// 461KB, both under the SIL Open Font License — one licence file each,
-/// because they come from different projects and each carries its own
-/// copyright line, and both sit beside the fonts in the bundle.
+/// JetBrains Mono ships with Ocarina rather than being looked up on the
+/// machine, so the terminal looks the same whoever opens it. It is under the
+/// SIL Open Font License, and the licence file sits beside it in the bundle.
+/// Everything else is set in the system font.
 public enum BundledFonts {
-    /// Geist. Everything the app draws itself is set in this.
-    ///
-    /// The family name, which here is also the file name: Geist's variable
-    /// file registers its family as plain *Geist*, covering the whole 100–900
-    /// axis under the one name.
-    public static let sans = "Geist"
-
     /// JetBrains Mono, and only for the terminal.
     ///
     /// Not a style choice: a terminal lays out on a fixed character cell, and
@@ -30,9 +20,6 @@ public enum BundledFonts {
     /// 300KB for the odd `ls` colour.
     public static let mono = "JetBrains Mono"
 
-    /// What the app draws its own chrome in.
-    public static var ui: String { sans }
-
     @MainActor private static var registered = false
 
     /// Called once, before any window is built.
@@ -44,7 +31,7 @@ public enum BundledFonts {
         // File names, which for the mono is not the family name: the file
         // ships as `JetBrainsMono[wght].ttf` and is stored here without the
         // axis suffix, since the bundle looks it up by name.
-        for name in ["Geist", "JetBrainsMono"] {
+        for name in ["JetBrainsMono"] {
             guard let url = PackagedResources.bundle.url(
                 forResource: name,
                 withExtension: "ttf",
@@ -56,10 +43,10 @@ public enum BundledFonts {
         }
     }
 
-    /// Whether both faces resolved. Used by the tests, and worth knowing:
+    /// Whether the face resolved. Used by the tests, and worth knowing:
     /// silently falling back is how every theme ended up naming "SF Mono", a
     /// font that does not exist under that name.
     public static var areAvailable: Bool {
-        NSFont(name: sans, size: 12) != nil && NSFont(name: mono, size: 12)?.isFixedPitch == true
+        NSFont(name: mono, size: 12)?.isFixedPitch == true
     }
 }
