@@ -39,28 +39,13 @@ struct TabStripView: View {
 
     // MARK: - Staying awake
 
-    private static let awakeHelp = "This Mac doesn’t sleep while Ocarina is running, as long as the lid is open."
     private static let lidHelp = """
-        This Mac doesn’t sleep with the lid open or shut. The Mac can get warm, so don’t put it in a bag. \
+        Agents keep working with the lid closed. The Mac can get warm, so don’t put it in a bag. \
         On battery it sleeps as usual at \(SleepGuard.lowBattery)%.
         """
 
-    private var awake: SleepGuard { model.sleepGuard }
-
-    /// Off takes the lid with it, so turning this back on never quietly
-    /// brings the other one along.
-    private var open: Binding<Bool> {
-        Binding { awake.isEnabled } set: { isOn in
-            if !isOn { awake.coversClosedLid = false }
-            awake.isEnabled = isOn
-        }
-    }
-
     private var lid: Binding<Bool> {
-        Binding { awake.isEnabled && awake.coversClosedLid } set: { isOn in
-            if isOn { awake.isEnabled = true }
-            awake.coversClosedLid = isOn
-        }
+        Binding { model.sleepGuard.coversClosedLid } set: { model.sleepGuard.coversClosedLid = $0 }
     }
 
     // MARK: - Down the side
@@ -91,8 +76,7 @@ struct TabStripView: View {
 
             VStack(spacing: 1) {
                 if let usage = model.usage { UsageLine(usage: usage) }
-                SwitchRow(symbol: "cup.and.saucer", title: "Awake, Lid Open", help: Self.awakeHelp, isOn: open)
-                SwitchRow(symbol: "laptopcomputer", title: "Awake, Lid Shut Too", help: Self.lidHelp, isOn: lid)
+                SwitchRow(symbol: "laptopcomputer", title: "Awake on Lid Closed", help: Self.lidHelp, isOn: lid)
                 ActionRow(symbol: "gearshape", title: "Settings", trailing: "⌘,") {
                     model.showSettings()
                 }
@@ -191,10 +175,7 @@ struct TabStripView: View {
             .scrollIndicators(.never)
             if let usage = model.usage { UsageLine(usage: usage).fixedSize() }
             IconButton(
-                symbol: "cup.and.saucer", help: "Awake, Lid Open", isOn: awake.isEnabled
-            ) { open.wrappedValue.toggle() }
-            IconButton(
-                symbol: "laptopcomputer", help: "Awake, Lid Shut Too", isOn: lid.wrappedValue
+                symbol: "laptopcomputer", help: "Awake on Lid Closed", isOn: lid.wrappedValue
             ) { lid.wrappedValue.toggle() }
             IconButton(symbol: "gearshape", help: "Settings (⌘,)") { model.showSettings() }
         }
@@ -557,10 +538,10 @@ private struct SwitchRow: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 12)).frame(width: 16)
+        HStack(spacing: 0) {
+            Image(systemName: symbol).font(.system(size: 12)).frame(width: 16).padding(.trailing, 8)
             Text(title).font(theme.uiFont(12)).lineLimit(1).fixedSize()
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 .tint(theme.chrome.accent.color)

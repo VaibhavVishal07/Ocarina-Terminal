@@ -42,9 +42,9 @@ in a plain shell they are typed and left for you to run.
 Claude chats resume, and plain terminals show what was last on screen. Settings
 has a "Start fresh" choice, which applies after a normal quit.
 
-**Stays awake.** The Mac stays awake while Ocarina is open. Two
-switches at the foot of the tabs panel control it: "Awake, Lid Open", and "Awake,
-Lid Shut Too", which is off until you turn it on. On battery it stops at 10%.
+**Stays awake.** The Mac stays awake while Ocarina is open. To keep it awake with
+the lid closed as well, turn on "Awake on Lid Closed" at the foot of the tabs
+panel. On battery that stops at 10%.
 
 **Help when it goes wrong.** Pasting several lines shows them to you first. When
 a command fails, "Explain this" asks Claude what broke.

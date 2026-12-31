@@ -103,12 +103,11 @@ public final class IOKitLidSleepSwitch: LidSleepSwitch {
 @MainActor
 @Observable
 public final class SleepGuard {
-    /// On until turned off, and kept. Turning it off gives the assertion back
-    /// immediately.
+    /// On whenever Ocarina is open, with nothing in the window to change it.
+    /// Turning it off gives the assertion back immediately.
     public var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
-            defaults.set(isEnabled, forKey: Self.awakeKey)
             if isEnabled { take() } else { drop() }
             syncLid()
         }
@@ -127,7 +126,6 @@ public final class SleepGuard {
     /// Whether shutting the lid would really leave the Mac running.
     public private(set) var isHoldingLid = false
 
-    private static let awakeKey = "ocarina.awake.isOn"
     private static let lidKey = "ocarina.awake.lidClosed"
     /// Below this, on battery, the lid sleeps the Mac as usual: running flat
     /// loses more than sleeping does.
@@ -163,7 +161,7 @@ public final class SleepGuard {
         self.reason = reason
         // Property observers do not run during init, so nothing is taken until
         // `start()`. The app decides when the assertion begins.
-        self.isEnabled = defaults.object(forKey: Self.awakeKey) as? Bool ?? isEnabled
+        self.isEnabled = isEnabled
     }
 
     /// Takes the assertion if enabled. Safe to call more than once.

@@ -28,12 +28,6 @@ private final class FakeAssertion: DisplaySleepAssertion {
 struct SleepGuardTests {
     private let defaults = UserDefaults(suiteName: "ocarina-awake-\(UUID().uuidString)")!
 
-    @Test("Switched off, it is still off next time")
-    func remembersOff() {
-        SleepGuard(assertion: FakeAssertion(), defaults: defaults).isEnabled = false
-        #expect(!SleepGuard(assertion: FakeAssertion(), defaults: defaults).isEnabled)
-    }
-
     @Test("Ocarina holds the Mac awake from the moment it starts")
     func onByDefault() {
         let fake = FakeAssertion()
