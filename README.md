@@ -4,7 +4,7 @@
 
 # Ocarina Terminal
 
-**A macOS terminal you don't have to learn.**
+**Your friendly terminal.**
 
 [Website](https://get-ocarina.vercel.app/) · [Download](https://github.com/VaibhavVishal07/Ocarina-Terminal/releases/latest)
 
